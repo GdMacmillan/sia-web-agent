@@ -80,6 +80,11 @@ export const DEFAULT_DEFERRED_TOOL_GROUPS: readonly DeferredToolGroup[] = [
     ],
     selfTaskOnly: true,
   },
+  {
+    skill: "image",
+    label: "the image tools (generate_image, list_image_models)",
+    tools: ["generate_image", "list_image_models"],
+  },
 ];
 
 function toolName(tool: unknown): string | undefined {

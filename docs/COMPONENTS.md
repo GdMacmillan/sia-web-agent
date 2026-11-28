@@ -25,11 +25,13 @@ Three things drive the design:
   (`src/middleware/skills.ts`, `beforeAgent`). Code-shaped capabilities do
   not: they are welded into the source tree and change only with a release.
   Components give code the same on-disk, versioned life that skills have.
-- **Component code cannot import anything.** Only the agent's own source
+- **Component code cannot import a package.** Only the agent's own source
   tree has `node_modules`. A file loaded from anywhere else that says
   `import { z } from "zod"` fails with `ERR_MODULE_NOT_FOUND`. So a
   component receives everything it needs as an argument (**dependency
-  injection**) and imports nothing.
+  injection**) and imports no package and no source file. Node's own
+  built-ins (`node:fs`, `node:path` and the rest) resolve from any
+  directory and are the one exception.
 - **A version must prove itself before it is trusted.** Test runners are
   dev dependencies and are absent from a production install; `tsx` is
   present. So the contract is a plain module the agent itself can run, in
@@ -134,6 +136,18 @@ copy of the seed's current entry — with an in-tree dependency bundle whose
 With the seed root present, the loader's instance replaces the bundled one
 by name at both sites and the bundled instance never runs; a host-managed
 root shadows the seed by name.
+
+The seed root also ships `components/image-generation/.versions/0.1.0/`,
+a `tools` component with `generate_image` and `list_image_models`
+(OpenRouter's image API, reached with the provider base URL and key the
+agent already has). Its entry returns no tools unless the provider is
+OpenRouter and a key is set, and its contract makes no network call. It
+has a twin under `src/components/seed/image-generation/`, so the entry is
+type-checked, linted and unit-tested, but no bundled registration: a
+`tools` component replaces nothing, so when this seed fails to load the
+two tools are absent and nothing else changes. Both tools sit in a
+deferred group (`src/middleware/deferred-tools.ts`) and are advertised
+after `load_skill("image")`.
 
 ---
 
@@ -402,8 +416,10 @@ export default function (deps: ComponentDeps): AgentMiddleware | StructuredTool[
 An entry may carry a **type-only** import of the SDK types for editors and
 type checkers (`import type { ComponentDeps } from "<path to>/src/components/sdk.js"`).
 Type-only imports are erased before execution, so the rule that an entry
-imports nothing at runtime still holds; the path only has to resolve where
-the file is type-checked. A value import of anything is still an error.
+imports no package at runtime still holds; the path only has to resolve
+where the file is type-checked. A value import of a Node built-in
+(`import { readFileSync } from "node:fs"`) is fine. A value import of
+anything else is still an error.
 
 The return type follows `kind`: `middleware` → one `AgentMiddleware`;
 `tools` → `StructuredTool[]`; `service` → any value, published as-is.

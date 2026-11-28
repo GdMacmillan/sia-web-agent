@@ -63,7 +63,7 @@ src/                     # agent source
 ├── types/               # shared types
 ├── utils/               # shared utilities
 └── web-search/          # Tavily backend
-components/              # seed component versions (execute-code)
+components/              # seed component versions (execute-code, image-generation)
 prompts/                 # manager / planner / researcher / answer system prompts
 skills/                  # extended capabilities loaded on demand
 tests/                   # unit, integration, debugging
@@ -151,6 +151,15 @@ the orchestrator:
 - **Code Execution** (`components/execute-code`, the seed component;
   `code-execution.ts` is its bundled twin): `execute_code` —
   TypeScript/JavaScript via `tsx` (the default surface)
+- **Images** (`components/image-generation`, a seed component of kind
+  `tools`): `generate_image` — one image from a text prompt (and optional
+  reference images) through OpenRouter's image API, saved under
+  `.code-workspace/<thread>/images/`; `list_image_models` — the models
+  and what each accepts and costs. Both exist only when the provider is
+  OpenRouter and a key is set, and are advertised only after
+  `load_skill("image")` (a deferred tool group). Looking at an image is
+  `read_file`; editing a PNG is the `image` skill's `kit.ts`, run in
+  `execute_code`.
 - **Code Interpreter** (`src/code-interpreter/`, opt-in via
   `ENABLE_CODE_INTERPRETER=true`): `eval` — JavaScript in a sandboxed
   QuickJS WASM REPL with an in-REPL `task()` for parallel subagent
@@ -233,7 +242,11 @@ The agent's runtime behavior is defined by:
   (`src/middleware/code-execution.ts`) evaluates a byte-identical in-tree
   twin (`src/components/seed/`, refreshed by `yarn sync:seed`, pinned by
   `tests/unit/components/seed-parity.test.ts`) so a broken seed can never
-  remove the tool. See [`docs/COMPONENTS.md`](docs/COMPONENTS.md).
+  remove the tool. A second seed, `components/image-generation` (kind
+  `tools`), carries `generate_image` and `list_image_models`; it has a
+  twin for type checking and tests but no bundled fallback, so when it
+  fails to load the tools are absent. See
+  [`docs/COMPONENTS.md`](docs/COMPONENTS.md).
 
 Both are first-class self-modification surfaces. When the agent is
 asked to improve itself or repurpose for a new role, it modifies these
@@ -278,12 +291,17 @@ the agent via the `load_skill` tool — the progressive-disclosure
 pattern keeps token usage bounded while exposing a wide capability
 surface.
 
-Current skills (17): `bash-usage`, `checklist`, `code-execution`,
-`codebase-navigation`, `find-replace`, `iterate-component`,
+Current skills (18): `bash-usage`, `checklist`, `code-execution`,
+`codebase-navigation`, `find-replace`, `image`, `iterate-component`,
 `memory-management`, `meta-awareness`, `planning`, `prompt-engineering`,
 `rapids-research`, `research`, `solid`, `system-prompt-review`,
 `task-delegation`, `task-management`, `web-search`. Plus
 `skills/README.md` for orientation.
+
+A skill may carry supporting files beside its `SKILL.md`. The `image`
+skill ships `kit.ts`, a PNG reader, writer and editor on Node built-ins
+that the agent imports in `execute_code`; it is unit-tested in
+`tests/unit/skills/image-kit.test.ts`.
 
 To add a skill: create `skills/<name>/SKILL.md` with the required
 frontmatter (see existing skills for the schema). Skills are read once
