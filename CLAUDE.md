@@ -159,7 +159,9 @@ the orchestrator:
   OpenRouter and a key is set, and are advertised only after
   `load_skill("image")` (a deferred tool group). Looking at an image is
   `read_file`; editing a PNG is the `image` skill's `kit.ts`, run in
-  `execute_code`.
+  `execute_code`. When the response carries a cost, the tool reports it
+  to the host once through `deps.usage` (best-effort, never changing the
+  result), so image spend is recorded with the agent's other usage.
 - **Code Interpreter** (`src/code-interpreter/`, opt-in via
   `ENABLE_CODE_INTERPRETER=true`): `eval` — JavaScript in a sandboxed
   QuickJS WASM REPL with an in-REPL `task()` for parallel subagent
@@ -193,7 +195,10 @@ Non-tool middleware worth knowing about:
 - `patchToolCallsMiddleware` — fixes dangling tool calls, ensures
   message history consistency
 - `usageEventsMiddleware` — emits raw token usage to the host's
-  loopback endpoint (see [`HOST_CONTRACT.md`](docs/HOST_CONTRACT.md))
+  loopback endpoint (see [`HOST_CONTRACT.md`](docs/HOST_CONTRACT.md)).
+  A component reports a paid call that is not a chat completion through
+  `deps.usage.report`, which sends the same envelope with zero tokens, a
+  `kind` and a `reportedCostUsd`
 - `capExhaustionMiddleware` — guards against runaway recursion
 - `summarizationMiddleware` — compresses context when near token limit
 - `hostContextMiddleware` / `systemPromptCacheMiddleware` — keep the
@@ -229,7 +234,7 @@ The agent's runtime behavior is defined by:
   `<projectRoot>/components`. Each version ships a strict `component.json`
   manifest, a dependency-injected `entry.ts` factory (it imports nothing
   at runtime; everything arrives on `ComponentDeps`,
-  `SDK_VERSION = "1.1.0"`) and a `contract.ts` the agent runs in-process
+  `SDK_VERSION = "1.3.0"`) and a `contract.ts` the agent runs in-process
   (`runComponentContract`, exported from `src/graph.ts` beside `graph`).
   A `kind: middleware` component with `replaces` swaps a bundled
   middleware by name at both the main and the sub-agent site;

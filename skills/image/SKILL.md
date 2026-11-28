@@ -29,7 +29,10 @@ available here; looking and editing still work.
 ## Make an image
 
 `generate_image({ prompt })` saves one image to a file and returns its path,
-type, pixel size, the model and what it cost.
+type, pixel size, the model and what it cost. When the provider reports that
+cost, the tool also reports it to the host, which records it with the agent's
+other usage; you do not need to report it yourself. When the user asks what
+an image cost, quote the result.
 
 **Every call spends the user's money** (about a cent with the default model, a
 lot more with some others). So make one image, look at it, then decide. Do not

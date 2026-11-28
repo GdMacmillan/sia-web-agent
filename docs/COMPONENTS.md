@@ -137,8 +137,8 @@ With the seed root present, the loader's instance replaces the bundled one
 by name at both sites and the bundled instance never runs; a host-managed
 root shadows the seed by name.
 
-The seed root also ships `components/image-generation/.versions/0.1.0/`,
-a `tools` component with `generate_image` and `list_image_models`
+The seed root also ships `components/image-generation`, a `tools`
+component with `generate_image` and `list_image_models`
 (OpenRouter's image API, reached with the provider base URL and key the
 agent already has). Its entry returns no tools unless the provider is
 OpenRouter and a key is set, and its contract makes no network call. It
@@ -147,7 +147,26 @@ type-checked, linted and unit-tested, but no bundled registration: a
 `tools` component replaces nothing, so when this seed fails to load the
 two tools are absent and nothing else changes. Both tools sit in a
 deferred group (`src/middleware/deferred-tools.ts`) and are advertised
-after `load_skill("image")`.
+after `load_skill("image")`. Its `current` names `0.2.0`, which reports
+each generation's cost to the host through `deps.usage` (§5) and needs SDK
+`^1.3.0`; `0.1.0` stays beside it, so going back is a pointer flip.
+
+**How a seed version reaches an agent that already has the seed.** A new
+seed version is a new `.versions/<version>/` directory beside the old ones
+and a `current` that names it; old versions are never deleted. Then
+`yarn sync:seed` refreshes the twin; `yarn sync:seed --check` and
+`tests/unit/components/seed-parity.test.ts` fail while it is stale. A
+version that uses a newer SDK member raises the manifest's `sdk` range.
+
+- An agent whose seed root is the shipped `components/` picks the new version
+  up at its next restart once that tree is replaced. Code is
+  restart-gated (§4).
+- An agent whose host-managed root already holds its own copy of the
+  component, made by `prepare_component_version`, keeps running that copy,
+  because a host-managed root shadows the seed by name and a later
+  `prepare_component_version` copies from that copy, not from the seed. The
+  new seed version reaches it only when the host removes that copy; until
+  then the agent may port the change into a version of its own.
 
 ---
 
@@ -336,7 +355,7 @@ present at all, the agent behaves exactly as it does today.
 `src/components/sdk.ts` defines the only surface component code sees.
 
 ```ts
-export const SDK_VERSION = "1.2.0";
+export const SDK_VERSION = "1.3.0";
 
 export interface ComponentDeps {
   sdkVersion: string;                 // SDK_VERSION
@@ -353,6 +372,15 @@ export interface ComponentDeps {
   host: {
     fetch(upstream: string, path: string, init?: RequestInit): Promise<Response>;
     upstreams(): Promise<{ name: string; host: string }[] | undefined>;
+  };
+  /** Report what a paid call cost to the host. Since 1.3.0. */
+  usage: {
+    report(input: {
+      kind: string;                   // what was bought, e.g. "image"
+      model: string;                  // the model that was paid for
+      costUsd: number;                // the cost the provider reported
+      threadId?: string;
+    }): Promise<boolean>;
   };
   /** Bundled internals exposed for specific components. Unstable. */
   internals: {
@@ -407,6 +435,33 @@ it. The result is the upstream's `Response`, as returned by the host.
 A component never asks a person for a credential and never writes one
 anywhere; a missing upstream is something the host's owner configures.
 
+**`usage`** is how a component tells the host what a paid call cost when
+that call is not a chat completion (chat completions are reported by the
+usage-events middleware already). `usage.report({ kind, model, costUsd,
+threadId? })` sends the usage envelope of `HOST_CONTRACT.md` §2 with zero
+tokens, `kind`, and `reportedCostUsd: costUsd`; every other field (agent,
+workspace, provider, timestamp, a fresh `runId`) is filled the way a token
+event fills it.
+
+- `kind` is trimmed and must match `^[a-z0-9][a-z0-9._-]{0,63}$`.
+- `model` is trimmed, non-empty and at most 256 characters.
+- `costUsd` is a finite number from `0` to `1000` inclusive
+  (`MAX_REPORTED_COST_USD`). Report the cost the provider returned; never
+  compute one from a rate table.
+- `threadId`, when given, is a string; an empty one is left out. A component
+  should not forward a placeholder thread id it uses for itself.
+- An invalid report is dropped with a warning and sends nothing.
+- It never throws or rejects. It resolves `true` when the host was sent the
+  report, and `false` when the report was invalid, the usage endpoint is not
+  configured (no `SIAD_EVENTS_URL`, `SIAD_LOCAL_TOKEN`, `SIA_AGENT_ID` or
+  `SIA_WORKSPACE_ID`), or the send failed. Delivery is best-effort (2 s
+  timeout, no retry), so a component never makes its own result depend on
+  it.
+
+Report once per paid call, after the call succeeded and only when the
+provider reported a cost. The `image-generation` seed reports
+`kind: "image"` with the total for the request.
+
 `entry.ts` is:
 
 ```ts
@@ -431,7 +486,8 @@ unstable namespace and is documented as such — a component that reaches
 into it accepts that a minor SDK bump may break it. The manifest's `sdk`
 range is checked against `SDK_VERSION` at load; a mismatch skips the
 component with a warning (§4). History: 1.0.0 the initial surface; 1.1.0
-added `internals.codeExecution.getExposableTools`; 1.2.0 added `host`.
+added `internals.codeExecution.getExposableTools`; 1.2.0 added `host`;
+1.3.0 added `usage`.
 
 **Component-to-component use** goes only through `deps.services`. There is
 no import path between components.

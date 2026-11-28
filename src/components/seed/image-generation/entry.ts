@@ -10,7 +10,9 @@
  *
  * `generate_image` writes the image into the conversation's code workspace
  * and returns the path, size and cost as text. It never returns image data:
- * looking at the result is `read_file`'s job.
+ * looking at the result is `read_file`'s job. When the response carries a
+ * cost, the tool also reports it once through `deps.usage` so the host can
+ * record it; that report is best-effort and never changes the result.
  *
  * The only runtime imports are Node built-ins, which resolve from any
  * directory. Everything else arrives on `deps` (see `docs/COMPONENTS.md`
@@ -368,6 +370,37 @@ export default function (deps: ComponentDeps) {
     return candidate;
   };
 
+  /**
+   * Tell the host what a generation cost. Best-effort: a failure here is
+   * logged and never reaches the tool's result. The fallback thread id is
+   * not a conversation, so it is never sent.
+   */
+  const reportCost = async (
+    model: string,
+    costUsd: number,
+    threadId: unknown,
+  ): Promise<void> => {
+    try {
+      const thread =
+        typeof threadId === "string" &&
+        threadId.trim() !== "" &&
+        threadId !== DEFAULT_THREAD_ID
+          ? threadId
+          : undefined;
+      await deps.usage?.report({
+        kind: "image",
+        model,
+        costUsd,
+        ...(thread !== undefined ? { threadId: thread } : {}),
+      });
+    } catch (error) {
+      logger.debug(
+        { error: error instanceof Error ? error.message : String(error) },
+        "[image-generation] cost report failed",
+      );
+    }
+  };
+
   const generateImage = tool(
     async (input, runConfig: any) => {
       try {
@@ -446,6 +479,8 @@ export default function (deps: ComponentDeps) {
         );
         writeFileSync(path, bytes);
 
+        // The response's cost covers the whole request, however many
+        // images it carried.
         const cost = result.json?.usage?.cost;
         const size = pixelSize(bytes, kind);
         logger.info(
@@ -456,6 +491,9 @@ export default function (deps: ComponentDeps) {
           },
           "[image-generation] image saved",
         );
+        if (typeof cost === "number") {
+          await reportCost(model, cost, runConfig?.configurable?.thread_id);
+        }
         return [
           `Saved ${path}`,
           [mediaType, size, formatBytes(bytes.length)]

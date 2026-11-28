@@ -24,14 +24,16 @@ import { createComponentHost, type ComponentHost } from "./host.js";
 import type { ComponentManifest } from "./manifest.js";
 import { MIDDLEWARE_ONLY_TOOL_NAMES } from "./names.js";
 import { getActiveToolPool } from "./registry.js";
+import { createComponentUsage, type ComponentUsage } from "./usage.js";
 
 /**
  * The SDK version a manifest's `sdk` range is checked against.
  *
  * 1.1.0: `internals.codeExecution.getExposableTools`.
  * 1.2.0: `host` — authenticated upstreams through the host.
+ * 1.3.0: `usage` — report what a paid call cost.
  */
-export const SDK_VERSION = "1.2.0";
+export const SDK_VERSION = "1.3.0";
 
 /** Per-agent configuration handed to every component. */
 export interface ComponentConfig {
@@ -97,6 +99,11 @@ export interface ComponentDeps {
    * SDK 1.2.0.
    */
   host: ComponentHost;
+  /**
+   * Report what a paid call cost, so the host can record it beside the
+   * agent's token usage. Best-effort: never throws. Since SDK 1.3.0.
+   */
+  usage: ComponentUsage;
   internals: ComponentInternals;
 }
 
@@ -146,24 +153,28 @@ export interface BuildComponentDepsInput {
   internals: ComponentInternals;
   /** Defaults to a host bound to `SIA_DAEMON_URL` / `SIA_DAEMON_TOKEN`. */
   host?: ComponentHost;
+  /** Defaults to one bound to the usage endpoint the process was spawned with. */
+  usage?: ComponentUsage;
 }
 
 /** Build the dependency bundle for one component. */
 export function buildComponentDeps(
   input: BuildComponentDepsInput,
 ): ComponentDeps {
+  const logger = createAgentLogger(`component:${input.manifest.name}`);
   return {
     sdkVersion: SDK_VERSION,
     z,
     tool,
     createMiddleware,
     dispatchCustomEvent,
-    logger: createAgentLogger(`component:${input.manifest.name}`),
+    logger,
     config: Object.freeze({ ...input.config }),
     manifest: input.manifest,
     componentDir: input.componentDir,
     services: Object.freeze({ ...input.services }),
     host: input.host ?? createComponentHost(),
+    usage: input.usage ?? createComponentUsage({ logger }),
     internals: input.internals,
   };
 }
