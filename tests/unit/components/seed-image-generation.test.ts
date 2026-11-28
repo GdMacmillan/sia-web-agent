@@ -1,8 +1,8 @@
 /**
  * The seed `image-generation` component: when its tools are withheld, what
- * `generate_image` sends and saves, how each failure reads, what
- * `list_image_models` prints, and its contract passing on the shipped
- * version without a request.
+ * `generate_image` sends and saves, how each failure reads, when it reports
+ * a cost through `deps.usage`, what `list_image_models` prints, and its
+ * contract passing on the shipped version without a request.
  *
  * `fetch` is replaced throughout: nothing here reaches a network. Files go
  * under a temp project root.
@@ -37,6 +37,10 @@ import {
   buildInternals,
 } from "../../../src/components/sdk.js";
 import imageGeneration from "../../../src/components/seed/image-generation/entry.js";
+import {
+  createComponentUsage,
+  type ComponentUsage,
+} from "../../../src/components/usage.js";
 import { measureTools } from "../../../src/tools/tool-budget.js";
 import {
   clearAllowedPathRoots,
@@ -45,12 +49,13 @@ import {
 import { plainImport } from "./fixtures.js";
 
 const repoRoot = getProjectRoot();
+const VERSION = "0.2.0";
 const versionDir = path.join(
   repoRoot,
   "components",
   "image-generation",
   ".versions",
-  "0.1.0",
+  VERSION,
 );
 const manifest = JSON.parse(
   readFileSync(path.join(versionDir, "component.json"), "utf-8"),
@@ -62,6 +67,9 @@ const ENV_KEYS = [
   "OPENROUTER_API_KEY",
   "OPENROUTER_BASE_URL",
   "SIA_INBOX_DIR",
+  // Cleared so no default usage reporter can reach a real endpoint.
+  "SIAD_EVENTS_URL",
+  "SIAD_LOCAL_TOKEN",
 ] as const;
 
 type ToolLike = {
@@ -121,7 +129,10 @@ describe("seed image-generation component", () => {
 
   const config = () => ({ agentId: "a", agentName: "A", projectRoot });
 
-  const load = (): ToolLike[] =>
+  /** Stands in for `deps.usage`: records every report, sends nothing. */
+  let report: jest.Mock<ComponentUsage["report"]>;
+
+  const load = (usage?: ComponentUsage): ToolLike[] =>
     imageGeneration(
       buildComponentDeps({
         manifest,
@@ -129,6 +140,7 @@ describe("seed image-generation component", () => {
         config: config(),
         services: {},
         internals: buildInternals(),
+        usage: usage ?? { report },
       }),
     ) as unknown as ToolLike[];
 
@@ -162,6 +174,7 @@ describe("seed image-generation component", () => {
     process.env.OPENROUTER_API_KEY = "test-key";
     fetchMock = jest.fn<typeof fetch>();
     globalThis.fetch = fetchMock;
+    report = jest.fn<ComponentUsage["report"]>().mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -530,6 +543,167 @@ describe("seed image-generation component", () => {
     });
   });
 
+  describe("reporting the cost", () => {
+    it("reports a saved image's cost once, with the model and thread", async () => {
+      fetchMock.mockResolvedValue(imageResponse(fakePng(3, 2), 0.04));
+      await generate(
+        { prompt: "a logo", model: "openai/gpt-image-1-mini" },
+        "thread:1",
+      );
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledWith({
+        kind: "image",
+        model: "openai/gpt-image-1-mini",
+        costUsd: 0.04,
+        threadId: "thread:1",
+      });
+    });
+
+    it("reports the response's total once when several images come back", async () => {
+      const png = fakePng(3, 2).toString("base64");
+      fetchMock.mockResolvedValue(
+        jsonResponse({
+          data: [{ b64_json: png }, { b64_json: png }],
+          usage: { cost: 0.018 },
+        }),
+      );
+      await generate({ prompt: "two circles" });
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(report.mock.calls[0][0]).toMatchObject({ costUsd: 0.018 });
+    });
+
+    it("reports a cost of zero", async () => {
+      fetchMock.mockResolvedValue(imageResponse(fakePng(3, 2), 0));
+      await generate({ prompt: "a" });
+      expect(report.mock.calls[0][0]).toMatchObject({ costUsd: 0 });
+    });
+
+    it("leaves the thread out when the run carries none", async () => {
+      fetchMock.mockResolvedValue(imageResponse(fakePng(3, 2)));
+      await toolNamed("generate_image").invoke({ prompt: "a" });
+      expect(report).toHaveBeenCalledTimes(1);
+      expect("threadId" in report.mock.calls[0][0]).toBe(false);
+    });
+
+    it('never sends the fallback thread id "default"', async () => {
+      fetchMock.mockResolvedValue(imageResponse(fakePng(3, 2)));
+      await generate({ prompt: "a" }, "default");
+      expect(report).toHaveBeenCalledTimes(1);
+      expect("threadId" in report.mock.calls[0][0]).toBe(false);
+    });
+
+    it("reports nothing when the response carries no cost", async () => {
+      fetchMock.mockResolvedValue(imageResponse(fakePng(3, 2), null));
+      await generate({ prompt: "a" });
+      expect(report).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "a failed generation",
+        () => jsonResponse({ error: { message: "Provider error" } }, 502),
+      ],
+      [
+        "an answer with no image",
+        () => jsonResponse({ data: [], usage: { cost: 0.009 } }),
+      ],
+      ["a timeout", null],
+    ])("reports nothing for %s", async (_label, response) => {
+      if (response) fetchMock.mockResolvedValue(response());
+      else
+        fetchMock.mockRejectedValue(
+          new DOMException("The operation timed out", "TimeoutError"),
+        );
+      expect(await generate({ prompt: "a" })).toMatch(/^Error: /);
+      expect(report).not.toHaveBeenCalled();
+    });
+
+    it("reports nothing for a request refused before it is sent", async () => {
+      await generate({ prompt: "   " });
+      expect(report).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "rejects",
+        () => Promise.reject(new Error("endpoint down")) as Promise<boolean>,
+      ],
+      [
+        "throws",
+        () => {
+          throw new Error("broken reporter");
+        },
+      ],
+      ["answers false", () => Promise.resolve(false)],
+    ])(
+      "returns the same result when the report %s",
+      async (_label, impl) => {
+        fetchMock.mockResolvedValue(imageResponse(fakePng(3, 2)));
+        const quiet = await generate({ prompt: "a" }, "thread-q");
+        report.mockImplementation(impl as never);
+        fetchMock.mockResolvedValue(imageResponse(fakePng(3, 2)));
+        const failing = await generate({ prompt: "a" }, "thread-q");
+        const strip = (text: string) => text.split("\n").slice(1);
+        expect(failing).not.toMatch(/^Error: /);
+        expect(strip(failing)).toEqual(strip(quiet));
+        expect(failing).toContain("cost $0.009");
+      },
+    );
+
+    it("sends the usage envelope through the real reporter", async () => {
+      const httpPost = jest.fn<any>().mockResolvedValue(undefined);
+      const usage = createComponentUsage({
+        eventsUrl: "http://127.0.0.1:9/v1/agent/events/usage",
+        localToken: "tok",
+        agentId: "agent-1",
+        workspaceId: "ws-1",
+        provider: "openrouter",
+        httpPost,
+      });
+      fetchMock.mockResolvedValue(imageResponse(fakePng(3, 2), 0.009));
+      const tool = load(usage).find((t) => t.name === "generate_image")!;
+      await tool.invoke(
+        { prompt: "a" },
+        { configurable: { thread_id: "thread-9" } },
+      );
+
+      expect(httpPost).toHaveBeenCalledTimes(1);
+      const [url, body, headers] = httpPost.mock.calls[0] as [
+        string,
+        Record<string, unknown>,
+        Record<string, string>,
+      ];
+      expect(url).toBe("http://127.0.0.1:9/v1/agent/events/usage");
+      expect(headers.Authorization).toBe("Bearer tok");
+      expect(Object.keys(body).sort()).toEqual(
+        [
+          "agentId",
+          "inputTokens",
+          "kind",
+          "model",
+          "outputTokens",
+          "provider",
+          "reportedCostUsd",
+          "runId",
+          "threadId",
+          "timestamp",
+          "workspaceId",
+        ].sort(),
+      );
+      expect(body).toMatchObject({
+        agentId: "agent-1",
+        workspaceId: "ws-1",
+        provider: "openrouter",
+        model: DEFAULT_MODEL,
+        inputTokens: 0,
+        outputTokens: 0,
+        threadId: "thread-9",
+        kind: "image",
+        reportedCostUsd: 0.009,
+      });
+    });
+  });
+
   describe("list_image_models", () => {
     it("prints one line per model", async () => {
       fetchMock.mockResolvedValue(
@@ -643,7 +817,7 @@ describe("seed image-generation component", () => {
         assembly.loaded?.components.map(
           (c) => `${c.manifest.name}@${c.manifest.version}:${c.manifest.kind}`,
         ),
-      ).toContain("image-generation@0.1.0:tools");
+      ).toContain(`image-generation@${VERSION}:tools`);
       expect(assembly.tools.map((entry) => entry.name)).toEqual([
         "generate_image",
         "list_image_models",
@@ -663,8 +837,24 @@ describe("seed image-generation component", () => {
         config: config(),
       });
       expect(result.error).toBeUndefined();
-      expect(result).toMatchObject({ ok: true, version: "0.1.0" });
+      expect(result).toMatchObject({ ok: true, version: VERSION });
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("requires the SDK minor that added usage reporting", () => {
+      expect(manifest.version).toBe(VERSION);
+      expect(manifest.sdk).toBe("^1.3.0");
+      expect(manifest.lineage.parent).toBe("image-generation@0.1.0");
+    });
+
+    it("keeps the previous version, so going back is a pointer flip", async () => {
+      const result = await runComponentContract("image-generation", {
+        importModule: plainImport,
+        config: config(),
+        version: "0.1.0",
+      });
+      expect(result.error).toBeUndefined();
+      expect(result).toMatchObject({ ok: true, version: "0.1.0" });
     });
 
     it("passes its own contract when the tools are withheld", async () => {
@@ -674,7 +864,7 @@ describe("seed image-generation component", () => {
         config: config(),
       });
       expect(result.error).toBeUndefined();
-      expect(result).toMatchObject({ ok: true, version: "0.1.0" });
+      expect(result).toMatchObject({ ok: true, version: VERSION });
     });
   });
 });

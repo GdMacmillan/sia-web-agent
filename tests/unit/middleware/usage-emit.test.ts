@@ -68,6 +68,93 @@ describe("emitUsageEnvelope", () => {
     expect(body.providerMetadata).toBeUndefined();
   });
 
+  it("sends a token envelope with exactly the token fields", async () => {
+    const httpPost = jest.fn<any>().mockResolvedValue(undefined);
+    await emitUsageEnvelope(
+      {
+        ...baseParams,
+        threadId: "thr-1",
+        cachedTokens: 20,
+        cacheWriteTokens: 5,
+        providerMetadata: { generationId: "gen-x" },
+      },
+      { ...baseOptions, httpPost },
+    );
+    const [, body] = httpPost.mock.calls[0] as [
+      string,
+      Record<string, unknown>,
+    ];
+    // Key order is the order on the wire.
+    expect(Object.keys(body)).toEqual([
+      "agentId",
+      "workspaceId",
+      "timestamp",
+      "provider",
+      "model",
+      "inputTokens",
+      "outputTokens",
+      "runId",
+      "threadId",
+      "cachedTokens",
+      "cacheWriteTokens",
+      "providerMetadata",
+    ]);
+    expect("kind" in body).toBe(false);
+    expect("reportedCostUsd" in body).toBe(false);
+  });
+
+  it("forwards kind and reportedCostUsd after the token fields", async () => {
+    const httpPost = jest.fn<any>().mockResolvedValue(undefined);
+    await emitUsageEnvelope(
+      {
+        model: "a/image-model",
+        inputTokens: 0,
+        outputTokens: 0,
+        threadId: "thr-1",
+        kind: "image",
+        reportedCostUsd: 0.04,
+      },
+      { ...baseOptions, httpPost },
+    );
+    const [, body] = httpPost.mock.calls[0] as [
+      string,
+      Record<string, unknown>,
+    ];
+    expect(Object.keys(body)).toEqual([
+      "agentId",
+      "workspaceId",
+      "timestamp",
+      "provider",
+      "model",
+      "inputTokens",
+      "outputTokens",
+      "runId",
+      "threadId",
+      "kind",
+      "reportedCostUsd",
+    ]);
+    expect(body).toMatchObject({
+      model: "a/image-model",
+      inputTokens: 0,
+      outputTokens: 0,
+      kind: "image",
+      reportedCostUsd: 0.04,
+    });
+  });
+
+  it("forwards a reported cost of zero", async () => {
+    const httpPost = jest.fn<any>().mockResolvedValue(undefined);
+    await emitUsageEnvelope(
+      { ...baseParams, kind: "image", reportedCostUsd: 0 },
+      { ...baseOptions, httpPost },
+    );
+    const [, body] = httpPost.mock.calls[0] as [
+      string,
+      Record<string, unknown>,
+    ];
+    expect(body.reportedCostUsd).toBe(0);
+  });
+
   it.each([
     ["a positive count", 1200],
     ["zero (reported, none written)", 0],

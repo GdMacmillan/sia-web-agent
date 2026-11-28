@@ -7,8 +7,11 @@
  * original inline implementation.
  *
  * The emit POSTs raw token counts to the local events endpoint. Everything
- * downstream is a host concern this module is deliberately blind to — it only
- * forwards token counts, never cost.
+ * downstream is a host concern this module is deliberately blind to — it
+ * never computes cost. The one cost it carries is one a provider reported
+ * for a call that is not a chat completion, forwarded as given
+ * (`reportedCostUsd`, sent with a `kind` by a component through
+ * `deps.usage.report`, `src/components/usage.ts`).
  *
  * No-op gates: SIAD_EVENTS_URL/SIAD_LOCAL_TOKEN unset (standalone OSS mode),
  * SIA_AGENT_ID/SIA_WORKSPACE_ID unset, or no usage in the result.
@@ -89,6 +92,16 @@ export interface UsageEnvelopeParams {
   cacheWriteTokens?: number;
   threadId?: string;
   providerMetadata?: Record<string, unknown>;
+  /**
+   * What was paid for, on an event that is not a chat completion (such as
+   * `"image"`). Never set on a token event.
+   */
+  kind?: string;
+  /**
+   * The cost in USD the provider reported for that call. Never set on a
+   * token event, whose cost the host computes from the token counts.
+   */
+  reportedCostUsd?: number;
 }
 
 /**
@@ -127,6 +140,9 @@ export async function emitUsageEnvelope(
     ) {
       body.providerMetadata = params.providerMetadata;
     }
+    if (params.kind !== undefined) body.kind = params.kind;
+    if (params.reportedCostUsd !== undefined)
+      body.reportedCostUsd = params.reportedCostUsd;
 
     const httpPost = options.httpPost ?? defaultPost;
     await httpPost(

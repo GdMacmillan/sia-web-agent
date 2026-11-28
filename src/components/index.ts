@@ -56,6 +56,15 @@ export {
   type HostUpstream,
 } from "./host.js";
 export {
+  MAX_REPORTED_COST_USD,
+  USAGE_KIND_PATTERN,
+  checkUsageReport,
+  createComponentUsage,
+  type ComponentUsage,
+  type CreateComponentUsageOptions,
+  type UsageReport,
+} from "./usage.js";
+export {
   defaultImportModule,
   isMiddlewareLike,
   isToolLike,

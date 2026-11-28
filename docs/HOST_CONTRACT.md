@@ -195,6 +195,13 @@ The host enriches with its own context (userId, nodeId, version stamp),
 republishes onto whatever message bus it uses, and computes cost
 host-side.
 
+A component that makes a paid call which is not a chat completion (an image
+generation, for example) reports it through the same endpoint with
+`deps.usage.report` (`src/components/usage.ts`): the same envelope, with
+`inputTokens` and `outputTokens` both `0`, a `kind` naming what was bought,
+and the cost the provider reported in `reportedCostUsd`. It is sent once per
+call, only when the provider reported a cost.
+
 ### 2.1 Request
 
 ```http
@@ -214,7 +221,27 @@ Content-Type: application/json
   "runId":       "<UUID generated per LLM call, optional>",
   "cachedTokens": <int, optional>,
   "cacheWriteTokens": <int, optional>,
-  "providerMetadata": { "generationId": "...", "model": "..." }
+  "providerMetadata": { "generationId": "...", "model": "..." },
+  "kind":        "<what was bought, cost reports only, optional>",
+  "reportedCostUsd": <number, cost reports only, optional>
+}
+```
+
+A cost report from a component looks like this:
+
+```json
+{
+  "agentId": "agent-abc",
+  "workspaceId": "ws-xyz",
+  "timestamp": "2026-11-28T12:00:00.000Z",
+  "provider": "openrouter",
+  "model": "black-forest-labs/flux-3-image-klein",
+  "inputTokens": 0,
+  "outputTokens": 0,
+  "runId": "0b1f3c0e-5f7a-4c8e-9d2a-6e4b1a7c9f10",
+  "threadId": "thread-1",
+  "kind": "image",
+  "reportedCostUsd": 0.009
 }
 ```
 
@@ -222,7 +249,8 @@ Content-Type: application/json
 
 `agentId`, `workspaceId`, `provider`, `model`, `timestamp`, `inputTokens`,
 `outputTokens`. The host MUST reject requests missing any of these with
-`400 Bad Request`.
+`400 Bad Request`. Zero tokens are valid: a cost report always sends `0` for
+both.
 
 ### 2.3 Optional fields
 
@@ -239,6 +267,18 @@ Content-Type: application/json
   own rate carves them out of the prompt count rather than adding them.
 - `providerMetadata` — provider-specific extras (OpenRouter generation
   ID, resolved model, etc.). The host may persist or discard.
+- `kind` — sent only on a cost report from a component, never on a token
+  event. A short lowercase name for what was bought (`image` from the
+  `image-generation` seed); it matches `^[a-z0-9][a-z0-9._-]{0,63}$`.
+- `reportedCostUsd` — sent only with `kind`. The cost in US dollars the
+  provider reported for the call: a finite number from `0` to `1000`
+  inclusive (`0` is a real report, not a missing one). The agent never
+  computes it from a rate table; a host records it as the cost instead of
+  pricing the zero token counts.
+
+A host that does not know `kind` or `reportedCostUsd` ignores them and sees
+an ordinary event with zero tokens. A token event's body is unchanged by
+these fields: they are never present on it.
 
 ### 2.4 Responses
 
@@ -675,3 +715,8 @@ For the agent side (this repo):
 - Middleware: `src/middleware/usage-events.ts` —
   `createUsageEventsMiddleware`.
 - Wired into the model pipeline at: `src/agent.ts`.
+- Envelope builder and sender: `src/middleware/usage-emit.ts` —
+  `emitUsageEnvelope` (one body for token events and cost reports).
+- Cost reports from components: `src/components/usage.ts` —
+  `createComponentUsage`, `checkUsageReport`; handed to every component as
+  `deps.usage`.

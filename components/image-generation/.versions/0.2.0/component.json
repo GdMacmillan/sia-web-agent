@@ -1,0 +1,13 @@
+{
+  "name": "image-generation",
+  "version": "0.2.0",
+  "kind": "tools",
+  "intent": "Generate an image from a text prompt, optionally from reference images, with an OpenRouter image model; save it to a file in the conversation's workspace, report the path, size and cost as text, and report the cost to the host. List the image models and what each one accepts.",
+  "sdk": "^1.3.0",
+  "depth": 0,
+  "lineage": {
+    "parent": "image-generation@0.1.0",
+    "need": "The cost of a generated image showed only in the tool's reply; report it to the host so it is recorded with the agent's other usage.",
+    "producedBy": "seed"
+  }
+}
