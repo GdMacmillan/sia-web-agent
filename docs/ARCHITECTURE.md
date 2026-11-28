@@ -279,6 +279,9 @@ Additional tools come from middleware (not from `createStandardTools`):
 - **Code execution** — `execute_code` (via the seed component
   `components/execute-code`, or its bundled twin
   `createCodeExecutionMiddleware`; only when `projectRoot` is set).
+- **Images** — `generate_image`, `list_image_models` (via the seed
+  component `components/image-generation`; only when the provider is
+  OpenRouter with a key, and advertised after `load_skill("image")`).
 - **Sub-agent delegation** — `task` (via `createSubAgentMiddleware`).
 
 ## Backends

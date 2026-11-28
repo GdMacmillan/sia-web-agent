@@ -101,10 +101,11 @@ describe("seed execute-code component", () => {
     const assembly = await assembleSeed();
     expect(assembly.loaded?.skipped).toEqual([]);
     const loaded = assembly.loaded?.components.map((c) => `${c.manifest.name}@${c.manifest.version}`);
-    expect(loaded).toEqual([`execute-code@${SEED_EXECUTE_CODE_VERSION}`]);
-    expect(assembly.loaded?.components[0].versionDir).toBe(seedVersionDir);
-    expect(assembly.loaded?.components[0].manifest.replaces).toBe("CodeExecutionMiddleware");
-    expect(assembly.loaded?.components[0].manifest.lineage.producedBy).toBe("seed");
+    expect(loaded).toContain(`execute-code@${SEED_EXECUTE_CODE_VERSION}`);
+    const seed = assembly.loaded?.components.find((c) => c.manifest.name === "execute-code");
+    expect(seed?.versionDir).toBe(seedVersionDir);
+    expect(seed?.manifest.replaces).toBe("CodeExecutionMiddleware");
+    expect(seed?.manifest.lineage.producedBy).toBe("seed");
   });
 
   it("loads as a CodeExecutionMiddleware replacement carrying execute_code", async () => {
@@ -179,14 +180,14 @@ describe("seed execute-code component", () => {
         'name: "SomethingElse"',
       ]);
       const assembly = await assembleSeed(root);
-      expect(assembly.loaded?.components).toEqual([]);
+      expect(assembly.loaded?.components.map((c) => c.manifest.name)).not.toContain("execute-code");
       expect(assembly.loaded?.skipped).toEqual([
         expect.objectContaining({
           name: "execute-code",
           reason: expect.stringMatching(/does not match replaces/),
         }),
       ]);
-      expect(assembly.middleware).toEqual([]);
+      expect(assembly.middleware.map((m) => m.name)).not.toContain("CodeExecutionMiddleware");
       expect(warn).toHaveBeenCalledWith(
         expect.objectContaining({ component: "execute-code" }),
         "component skipped",
