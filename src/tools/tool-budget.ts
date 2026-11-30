@@ -35,8 +35,13 @@ export const TOOL_BUDGETS: Readonly<Record<string, number>> = Object.freeze({
 /**
  * Cap on the total serialized size of the tools advertised on one model
  * call (tools deferred behind a skill are not advertised until it loads).
+ *
+ * Raised from 29,200 by 6,500 for the four log tools (search_logs, tail_logs,
+ * get_log_context, summarize_log_errors), which measure about 6,485
+ * characters together (the rest of the set was 26,547). The headroom above
+ * the measured total is the same as before.
  */
-export const TOTAL_TOOL_BUDGET = 29_200;
+export const TOTAL_TOOL_BUDGET = 35_700;
 
 /** The cap that applies to one tool. */
 export function budgetFor(name: string): number {

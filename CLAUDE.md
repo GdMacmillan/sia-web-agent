@@ -178,6 +178,14 @@ the orchestrator:
   `SIA_DAEMON_URL`; workspace binding comes from
   `getConfig().runtime.workspaceId` (sourced from `SIA_WORKSPACE_ID`),
   the LLM never sees it as a parameter.
+- **Logs** (`tools/log-tools.ts`): `search_logs`, `tail_logs`,
+  `get_log_context`, `summarize_log_errors`, the same four an operator
+  has. Thin pass-throughs to the host's `logs` service over `/rpc/call`
+  (`docs/HOST_CONTRACT.md` §3.9): the agent parses nothing, the host
+  applies the limits and returns text. They read the logs of the machine
+  the agent runs on and no other. A tool never throws; a host without log
+  reading (HTTP 403) gets a plain "needs an update" sentence. Orchestrator
+  only.
 
 ## Middleware
 

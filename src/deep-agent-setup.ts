@@ -44,6 +44,7 @@ import {
   updateEntityTool,
   promoteEntitiesTool,
   traverseGraphTool,
+  createLogTools,
   createChecklistTools,
   createSelfTaskTool,
   createComponentTools,
@@ -105,6 +106,8 @@ export interface DeepAgentConfig<
  * - set_dependencies: Set or update dependencies for a checklist item
  * - get_ready_items: Get all items ready to work on (not blocked or completed)
  * - delete_checklist: Delete a checklist
+ * - search_logs / tail_logs / get_log_context / summarize_log_errors: Read the
+ *   logs of the machine this agent runs on, through the host
  * - start_self_task: Start background work in a new thread of your own
  * - describe_component / create_component / prepare_component_version /
  *   run_component_contract / announce_component_version: Iterate a component
@@ -139,6 +142,8 @@ export function createStandardTools(projectRoot: string): StructuredTool[] {
     updateEntityTool,
     promoteEntitiesTool,
     traverseGraphTool,
+    // Read-only log tools: this machine's logs, read through the host
+    ...createLogTools(),
     // Dependency-aware checklist tools for workflow coordination
     ...createChecklistTools(),
     // Start a thread on yourself (background work), and the component

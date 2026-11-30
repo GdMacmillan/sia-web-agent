@@ -654,6 +654,40 @@ A failure of either is never an error to the agent: the part is left out of
 the briefing, and the refusal record falls back to the last copy read in
 this process.
 
+### 3.9 Log reading (agent → host, optional)
+
+Four read-only calls over the same RPC endpoint as §3 (service `logs`,
+version `v1`), one per tool in `src/tools/log-tools.ts`. The agent sends the
+tool's arguments untouched as the payload (only keys the model left out are
+dropped) and a deadline of 30 s. It sends a fixed placeholder `schemaHash`
+and no `verbHash`; the host does not check either for this service.
+
+| Verb | Tool | Payload (the tool's arguments) |
+|---|---|---|
+| `search` | `search_logs` | `since`, `until`, `node_ids`, `agent_ids`, `level`, `sources`, `thread_id`, `run_id`, `event_name`, `text`, `attrs`, `query`, `limit`, `order`, `cursor` |
+| `tail` | `tail_logs` | `after`, the same filters, `limit` |
+| `context` | `get_log_context` | `id`, `ts`, `before`, `after` |
+| `summarize` | `summarize_log_errors` | `since`, `until`, the same filters, `limit`, `cursor` |
+
+The reply payload is `{ "text": "…", "isError": false }`. `text` is the
+tool result (JSON text); the agent returns it unchanged whether or not
+`isError` is set, because the text already says what was wrong.
+
+The host reads the arguments the way a person or a model writes them (a list
+given as one string, a number given as digits, a span such as `15m`), applies
+the limits (search and tail at most 200 records, default 100; context at
+most 100 lines each side, default 20; summarize at most 200 groups, default
+20) and **decides the read scope from who is calling**: the logs of the
+machine the agent runs on, already scrubbed of secrets there, and no other
+machine's. The agent has no way to name a scope, and the host must ignore
+any it is sent.
+
+A host that does not offer the service answers HTTP 403 ("service not
+allowed"). The agent turns that into a sentence saying the host does not
+offer log reading yet and needs an update. Any other failure, a missing
+host token or workspace id included, also comes back to the model as a
+plain sentence and never as an exception.
+
 ---
 
 ## 4. Security model
