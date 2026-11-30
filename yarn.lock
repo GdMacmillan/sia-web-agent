@@ -1240,23 +1240,23 @@
   resolved "https://registry.yarnpkg.com/@hono/node-server/-/node-server-2.1.1.tgz#9cfa8649e9ecbcd48edf505b103002402ea51e70"
   integrity sha512-ELuehkj5VCBdgEw9zs+ivkKwyzzUCSQuE96YmiPvn1ECBoZCczbFXJLeEGMTYjphP6gydh4pHMqEYPVMYUVgQg==
 
-"@huggingface/inference@4.13.32":
-  version "4.13.32"
-  resolved "https://registry.yarnpkg.com/@huggingface/inference/-/inference-4.13.32.tgz#539fe270545e68794f659157d9ef535debd874b0"
-  integrity sha512-8ciIAPAV+Ck/om1PkvQ+flogKcoi6XEs4MDuwX9HeaYfmPdF1ooWXLsYo0wU5fRwxiYkqPaN4TuDUBXed3ywIA==
+"@huggingface/inference@4.13.33":
+  version "4.13.33"
+  resolved "https://registry.yarnpkg.com/@huggingface/inference/-/inference-4.13.33.tgz#533bfab086b96c1c81c05b060da12ad2ebf7b3c8"
+  integrity sha512-2BvmSaCNOO5tkJ+OD6KICSfhNE2qliU5pTwme+VMGAlC/y0jFQnmUuY1ZVSIgEzUitYWyQF62F02PioupNwphg==
   dependencies:
-    "@huggingface/jinja" "^0.5.10"
-    "@huggingface/tasks" "^0.21.58"
+    "@huggingface/jinja" "^0.5.13"
+    "@huggingface/tasks" "^0.22.13"
 
-"@huggingface/jinja@^0.5.10":
-  version "0.5.10"
-  resolved "https://registry.yarnpkg.com/@huggingface/jinja/-/jinja-0.5.10.tgz#51e469b9cf43198ccc8f7a8a65c48d9978119e0f"
-  integrity sha512-SgS1D1bglQ94ceD4ZCL6eayUDy9uV1xuyk61OjgSxU5GJh7upqZCKII0JoTYMc6wWsg3JUgaPRX0ElQzXPk3Cw==
+"@huggingface/jinja@^0.5.13":
+  version "0.5.13"
+  resolved "https://registry.yarnpkg.com/@huggingface/jinja/-/jinja-0.5.13.tgz#57b64e2172eaed4bee2cb74230832047d539a08d"
+  integrity sha512-jM17MqFily1iyT/1LD3r5w8/CZiyapVB0+7vOw48PfVtzyKsXStmHE4jVTyDAD05Tqv3un1xrS9ILUU1ugQAYQ==
 
-"@huggingface/tasks@^0.21.58":
-  version "0.21.61"
-  resolved "https://registry.yarnpkg.com/@huggingface/tasks/-/tasks-0.21.61.tgz#25caa6876da0cff41b2afd52d45adefdd65151af"
-  integrity sha512-bAki2SyAkxYbzYCAcOmPYq++CzCHI1CkxeVQnF2jkXAh60wnIuR+jZJ+Eha1aaI049bB1aO8H+icr4C/kvLnuw==
+"@huggingface/tasks@^0.22.13":
+  version "0.22.31"
+  resolved "https://registry.yarnpkg.com/@huggingface/tasks/-/tasks-0.22.31.tgz#1ce1c5cec80eee76f18dc60cc94a5d03c07b6673"
+  integrity sha512-TgUx2NRTGwABYgnG6PW4qlF8gRBRBYYb3khGZF7V7f/KXF6Li56VuEPoNAS5AXOzYKuZ0sF0J7p85QyDwDS/Qw==
 
 "@humanfs/core@^0.19.2":
   version "0.19.2"
