@@ -3,49 +3,58 @@
  * Provides high-performance structured logging with minimal overhead.
  */
 
-import pino from "pino";
+import pino, { type LoggerOptions } from "pino";
 import { getConfig } from "../config/index.js";
+import type { RuntimeConfig } from "../config/schema.js";
 
 /**
- * Create and configure Pino logger instance.
+ * Build the Pino options for a runtime config.
  *
  * Configuration:
  * - LOG_LEVEL: debug, info, warn, error, silent (default: info)
- * - NODE_ENV: development uses pretty printing, production uses JSON
+ * - LOG_FORMAT: `json` writes one JSON object per line, so a log collector
+ *   reads each entry whole with its level; `pretty` uses pino-pretty for a
+ *   person at a terminal. Default: `json` in production, else `pretty`.
  */
-const runtimeConfig = getConfig().runtime;
-
-const logger = pino({
-  level: runtimeConfig.logLevel,
-
-  // Use pino-pretty for development, raw JSON for production
-  transport:
-    runtimeConfig.nodeEnv !== "production"
-      ? {
-          target: "pino-pretty",
-          options: {
-            colorize: true,
-            translateTime: "HH:MM:ss",
-            ignore: "pid,hostname",
-            singleLine: false,
+export function buildLoggerOptions(
+  runtime: Pick<RuntimeConfig, "logLevel" | "logFormat">,
+): LoggerOptions {
+  const output: LoggerOptions =
+    runtime.logFormat === "json"
+      ? // `source` names the writer, so a reader of collected logs can tell
+        // the agent's lines from those of the server that hosts it.
+        { base: { source: "agent" } }
+      : {
+          transport: {
+            target: "pino-pretty",
+            options: {
+              colorize: true,
+              translateTime: "HH:MM:ss",
+              ignore: "pid,hostname",
+              singleLine: false,
+            },
           },
-        }
-      : undefined,
+        };
 
-  // Base configuration
-  formatters: {
-    level: (label) => {
-      return { level: label.toUpperCase() };
+  return {
+    level: runtime.logLevel,
+    ...output,
+
+    formatters: {
+      level: (label) => {
+        return { level: label.toUpperCase() };
+      },
     },
-  },
 
-  // Production timestamp format
-  timestamp: () => `,"time":"${new Date().toISOString()}"`,
+    timestamp: () => `,"time":"${new Date().toISOString()}"`,
 
-  // Enable for integration tests, disable for unit tests
-  enabled:
-    process.env.RUN_INTEGRATION === "true" || process.env.NODE_ENV !== "test",
-});
+    // Enable for integration tests, disable for unit tests
+    enabled:
+      process.env.RUN_INTEGRATION === "true" || process.env.NODE_ENV !== "test",
+  };
+}
+
+const logger = pino(buildLoggerOptions(getConfig().runtime));
 
 /**
  * Create a child logger for a specific agent.

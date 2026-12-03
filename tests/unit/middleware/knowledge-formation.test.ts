@@ -790,6 +790,177 @@ describe("Knowledge Formation Middleware", () => {
     });
   });
 
+  describe("learning validation", () => {
+    /** A model reply carrying these learnings verbatim. */
+    function rawExtraction(learnings: unknown[]) {
+      return { content: JSON.stringify({ learnings }) };
+    }
+
+    it("skips a learning with no entity_type before checking for duplicates", async () => {
+      mockModel.invoke.mockResolvedValue(
+        rawExtraction([
+          {
+            title: "No type",
+            content: "The model left it out.",
+            confidence: 0.9,
+          },
+        ]),
+      );
+      const storeMock = storedResponseMock();
+      const searchMock = jest.fn(async () => emptySearchResponse());
+      const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+      _setMemoryAdapterForTests(
+        makeStubAdapter({
+          searchEntities: searchMock as any,
+          storeEntity: storeMock as any,
+        }),
+      );
+
+      await runOnce(
+        createKnowledgeFormationMiddleware({ model: mockModel as any }),
+        TASK_MESSAGES,
+      );
+
+      expect(storeMock).not.toHaveBeenCalled();
+      expect(searchMock).not.toHaveBeenCalled();
+      expect(loggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "No type",
+          reason: "invalid",
+          fields: ["entity_type"],
+        }),
+        "[KnowledgeFormation] Skipped learning",
+      );
+      loggerInfo.mockRestore();
+    });
+
+    it("skips a learning whose entity_type is not one the store accepts, naming the value", async () => {
+      mockModel.invoke.mockResolvedValue(
+        rawExtraction([
+          {
+            entity_type: "insight",
+            title: "Unknown type",
+            content: "Not one of the four.",
+            confidence: 0.9,
+          },
+        ]),
+      );
+      const storeMock = storedResponseMock();
+      const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+      _setMemoryAdapterForTests(
+        makeStubAdapter({ storeEntity: storeMock as any }),
+      );
+
+      await runOnce(
+        createKnowledgeFormationMiddleware({ model: mockModel as any }),
+        TASK_MESSAGES,
+      );
+
+      expect(storeMock).not.toHaveBeenCalled();
+      expect(loggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Unknown type",
+          reason: "invalid",
+          fields: ["entity_type"],
+          entityType: "insight",
+        }),
+        "[KnowledgeFormation] Skipped learning",
+      );
+      loggerInfo.mockRestore();
+    });
+
+    it("does not count an invalid learning against the per-task limit", async () => {
+      process.env.KNOWLEDGE_FORMATION_MAX_LEARNINGS = "1";
+      resetConfig();
+      mockModel.invoke.mockResolvedValue(
+        rawExtraction([
+          { title: "Invalid first", content: "No type.", confidence: 0.9 },
+          {
+            entity_type: "decision",
+            title: "Valid second",
+            content: "Ship on Thursdays.",
+            confidence: 0.9,
+          },
+        ]),
+      );
+      const storeMock = storedResponseMock();
+      _setMemoryAdapterForTests(
+        makeStubAdapter({
+          searchEntities: jest.fn(async () => emptySearchResponse()) as any,
+          storeEntity: storeMock as any,
+        }),
+      );
+
+      await runOnce(
+        createKnowledgeFormationMiddleware({ model: mockModel as any }),
+        TASK_MESSAGES,
+      );
+
+      expect(storeMock).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(storeMock.mock.calls[0]![0])).toContain(
+        "Valid second",
+      );
+    });
+
+    it("skips a learning whose title is not a string as empty", async () => {
+      mockModel.invoke.mockResolvedValue(
+        rawExtraction([
+          { entity_type: "note", title: 42, content: "Body.", confidence: 0.9 },
+        ]),
+      );
+      const storeMock = storedResponseMock();
+      const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+      _setMemoryAdapterForTests(
+        makeStubAdapter({ storeEntity: storeMock as any }),
+      );
+
+      await runOnce(
+        createKnowledgeFormationMiddleware({ model: mockModel as any }),
+        TASK_MESSAGES,
+      );
+
+      expect(storeMock).not.toHaveBeenCalled();
+      expect(loggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: "empty" }),
+        "[KnowledgeFormation] Skipped learning",
+      );
+      loggerInfo.mockRestore();
+    });
+
+    it("names the learning when storing it fails", async () => {
+      mockModel.invoke.mockResolvedValue(
+        extractionResponse({
+          title: "Store will fail",
+          content: "The adapter rejects.",
+        }),
+      );
+      const loggerError = jest.spyOn(logger, "error").mockImplementation();
+      _setMemoryAdapterForTests(
+        makeStubAdapter({
+          searchEntities: jest.fn(async () => emptySearchResponse()) as any,
+          storeEntity: jest.fn(async () => {
+            throw new Error("memory unavailable");
+          }) as any,
+        }),
+      );
+
+      await runOnce(
+        createKnowledgeFormationMiddleware({ model: mockModel as any }),
+        TASK_MESSAGES,
+      );
+
+      expect(loggerError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Store will fail",
+          entityType: "learning",
+          errorMessage: "memory unavailable",
+        }),
+        "[KnowledgeFormation] Storage error",
+      );
+      loggerError.mockRestore();
+    });
+  });
+
   describe("extraction input", () => {
     /** The user prompt handed to the extraction model. */
     function extractionPrompt(): string {
