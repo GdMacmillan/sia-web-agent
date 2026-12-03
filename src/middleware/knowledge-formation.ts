@@ -7,6 +7,7 @@
  */
 
 import { createMiddleware } from "langchain";
+import { z } from "zod";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { BaseMessage } from "@langchain/core/messages";
 import {
@@ -52,6 +53,17 @@ interface ExtractedLearning {
 interface ExtractionResult {
   learnings: ExtractedLearning[];
 }
+
+/**
+ * The fields the memory store requires of a learning. The extractor is a
+ * model, so its output is checked against this before anything else is done
+ * with it; any other field passes through untouched.
+ */
+const storableLearningSchema = z.object({
+  entity_type: z.enum(["learning", "pattern", "decision", "note"]),
+  title: z.string().trim().min(1),
+  content: z.string().trim().min(1),
+});
 
 interface KnowledgeFormationMetrics {
   tasksProcessed: number;
@@ -223,7 +235,12 @@ async function storeEntity(
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
     logger.error(
-      { err, errorMessage: err.message },
+      {
+        err,
+        errorMessage: err.message,
+        title: learning.title,
+        entityType: learning.entity_type,
+      },
       "[KnowledgeFormation] Storage error",
     );
     return null;
@@ -562,13 +579,34 @@ async function processLearningsAsync(
 
     let accepted = 0;
     for (const learning of result.learnings) {
-      const title = learning.title?.trim() ?? "";
+      const title =
+        typeof learning?.title === "string" ? learning.title.trim() : "";
+      const content =
+        typeof learning?.content === "string" ? learning.content.trim() : "";
 
       // An empty title or body would make a broken entity.
-      if (!title || !learning.content?.trim()) {
+      if (!title || !content) {
         metrics.lowConfidenceSkipped++;
         logger.info(
           { title, reason: "empty" },
+          "[KnowledgeFormation] Skipped learning",
+        );
+        continue;
+      }
+      // Anything else the store would refuse is skipped here, before it uses
+      // a duplicate check or a slot in the per-task limit.
+      const check = storableLearningSchema.safeParse(learning);
+      if (!check.success) {
+        metrics.lowConfidenceSkipped++;
+        logger.info(
+          {
+            title,
+            reason: "invalid",
+            fields: [
+              ...new Set(check.error.issues.map((i) => String(i.path[0]))),
+            ],
+            entityType: learning.entity_type,
+          },
           "[KnowledgeFormation] Skipped learning",
         );
         continue;
