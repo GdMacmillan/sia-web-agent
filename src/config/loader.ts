@@ -346,10 +346,18 @@ function loadServicesConfig(): ServicesConfig {
 
 function loadRuntimeConfig(): RuntimeConfig {
   const logLevel = (env("LOG_LEVEL") || "info") as RuntimeConfig["logLevel"];
+  const nodeEnv = env("NODE_ENV") || "development";
+  const logFormat = env("LOG_FORMAT")?.trim().toLowerCase();
 
   return {
     logLevel,
-    nodeEnv: env("NODE_ENV") || "development",
+    nodeEnv,
+    logFormat:
+      logFormat === "json" || logFormat === "pretty"
+        ? logFormat
+        : nodeEnv === "production"
+          ? "json"
+          : "pretty",
     siaProjectRoot: env("SIA_PROJECT_ROOT") || undefined,
     siaCliSocketPath: env("SIA_CLI_SOCKET_PATH") || undefined,
     harnessProfile: env("HARNESS_PROFILE") || undefined,

@@ -78,6 +78,7 @@ beforeEach(() => {
 
   // Clear runtime env vars
   delete process.env.LOG_LEVEL;
+  delete process.env.LOG_FORMAT;
   delete process.env.NODE_ENV;
   delete process.env.SIA_PROJECT_ROOT;
   delete process.env.SIA_CLI_SOCKET_PATH;
@@ -580,6 +581,42 @@ describe("loadConfig", () => {
       const config = loadConfig();
 
       expect(config.runtime.nodeEnv).toBe("production");
+    });
+
+    it("defaults LOG_FORMAT to pretty outside production", () => {
+      process.env.OPENROUTER_API_KEY = "sk-key";
+      delete process.env.NODE_ENV;
+
+      expect(loadConfig().runtime.logFormat).toBe("pretty");
+    });
+
+    it("defaults LOG_FORMAT to json in production", () => {
+      process.env.OPENROUTER_API_KEY = "sk-key";
+      process.env.NODE_ENV = "production";
+
+      expect(loadConfig().runtime.logFormat).toBe("json");
+    });
+
+    it("reads LOG_FORMAT when set, whatever NODE_ENV says", () => {
+      process.env.OPENROUTER_API_KEY = "sk-key";
+      process.env.NODE_ENV = "development";
+      process.env.LOG_FORMAT = "JSON";
+
+      expect(loadConfig().runtime.logFormat).toBe("json");
+
+      resetConfig();
+      process.env.NODE_ENV = "production";
+      process.env.LOG_FORMAT = "pretty";
+
+      expect(loadConfig().runtime.logFormat).toBe("pretty");
+    });
+
+    it("ignores an unknown LOG_FORMAT and uses the default", () => {
+      process.env.OPENROUTER_API_KEY = "sk-key";
+      delete process.env.NODE_ENV;
+      process.env.LOG_FORMAT = "xml";
+
+      expect(loadConfig().runtime.logFormat).toBe("pretty");
     });
 
     it("reads SIA_PROJECT_ROOT when set", () => {

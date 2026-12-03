@@ -249,6 +249,13 @@ export interface RuntimeConfig {
   logLevel: "debug" | "info" | "warn" | "error" | "silent";
   /** Node environment */
   nodeEnv: string;
+  /**
+   * Log output format (`LOG_FORMAT`): `json` writes one JSON object per line,
+   * for a process whose output is collected by a machine; `pretty` writes
+   * coloured, human-readable lines. Default: `json` when `NODE_ENV` is
+   * `production`, else `pretty`.
+   */
+  logFormat: "json" | "pretty";
   /** Project root override for self-improve mode */
   siaProjectRoot: string | undefined;
   /** IPC socket path for CLI communication */

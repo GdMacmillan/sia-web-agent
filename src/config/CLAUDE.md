@@ -169,12 +169,13 @@ is not needed to see what was stored or skipped.
 
 ### Runtime
 
-| Variable              | Default       | Description                             |
-| --------------------- | ------------- | --------------------------------------- |
-| `LOG_LEVEL`           | `info`        | Verbosity: debug/info/warn/error/silent |
-| `NODE_ENV`            | `development` | Environment                             |
-| `SIA_PROJECT_ROOT`    | (unset)       | Project root for worktrees              |
-| `SIA_CLI_SOCKET_PATH` | (unset)       | IPC socket for CLI                      |
+| Variable              | Default                             | Description                                                                                     |
+| --------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `LOG_LEVEL`           | `info`                              | Verbosity: debug/info/warn/error/silent                                                         |
+| `NODE_ENV`            | `development`                       | Environment                                                                                     |
+| `LOG_FORMAT`          | `json` in production, else `pretty` | `json`: one JSON object per line, for collected output; `pretty`: coloured lines for a terminal |
+| `SIA_PROJECT_ROOT`    | (unset)                             | Project root for worktrees                                                                      |
+| `SIA_CLI_SOCKET_PATH` | (unset)                             | IPC socket for CLI                                                                              |
 
 ## Model Factory Functions
 
