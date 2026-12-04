@@ -42,6 +42,29 @@ export class UsageEnvelopeCallbackHandler extends BaseCallbackHandler {
   }
 }
 
+/**
+ * Bind the usage handler to a model for calls made outside the middleware
+ * stack (the summarization middleware invokes its model from `beforeModel`,
+ * which `wrapModelCall` never sees).
+ *
+ * `withConfig` returns a new runnable and leaves `model` untouched, so the
+ * agent's own calls on the original stay reported by the usage middleware
+ * alone. A caller's config callbacks are concatenated with the bound handler,
+ * not replaced by it. A model without `withConfig` is returned as is.
+ */
+export function withUsageReporting<T>(
+  model: T,
+  options: UsageEnvelopeCallbackHandlerOptions = {},
+): T {
+  const bindable = model as unknown as {
+    withConfig?: (config: { callbacks: BaseCallbackHandler[] }) => unknown;
+  };
+  if (typeof bindable.withConfig !== "function") return model;
+  return bindable.withConfig({
+    callbacks: [createUsageEnvelopeCallbackHandler(options)],
+  }) as T;
+}
+
 export function createUsageEnvelopeCallbackHandler(
   options: UsageEnvelopeCallbackHandlerOptions = {},
 ): UsageEnvelopeCallbackHandler {

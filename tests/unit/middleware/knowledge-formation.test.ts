@@ -1161,6 +1161,60 @@ describe("Knowledge Formation Middleware", () => {
     });
   });
 
+  describe("usage reporting for side model calls", () => {
+    type Handler = { name?: string; options?: { threadId?: string } };
+    const handlersOf = () =>
+      mockModel.invoke.mock.calls.map(
+        (c) => (c[1] as { callbacks?: Handler[] } | undefined)?.callbacks?.[0],
+      );
+
+    it("passes a usage callback handler, carrying the run's thread id, to the extraction and critic calls", async () => {
+      mockModel.invoke.mockResolvedValue({
+        content: JSON.stringify({ learnings: [] }),
+      });
+      _setMemoryAdapterForTests(makeStubAdapter());
+      trackPatternRetrieval(["entity-1"], "task_t9");
+
+      const middleware = createKnowledgeFormationMiddleware({
+        model: mockModel as any,
+      });
+      await middleware.beforeAgent?.({ messages: TASK_MESSAGES } as any, {
+        configurable: { thread_id: "t9" },
+      } as any);
+      await middleware.afterAgent?.({ messages: TASK_MESSAGES } as any, {
+        configurable: { thread_id: "t9" },
+      } as any);
+      await jest.runAllTimersAsync();
+
+      // One extraction call and one critic call.
+      const handlers = handlersOf();
+      expect(handlers).toHaveLength(2);
+      for (const h of handlers) {
+        expect(h?.name).toBe("usageEnvelopeCallbackHandler");
+        expect(h?.options?.threadId).toBe("t9");
+      }
+    });
+
+    it("attaches the handler without inventing a thread id when the run config has none", async () => {
+      mockModel.invoke.mockResolvedValue({
+        content: JSON.stringify({ learnings: [] }),
+      });
+      _setMemoryAdapterForTests(makeStubAdapter());
+
+      const middleware = createKnowledgeFormationMiddleware({
+        model: mockModel as any,
+      });
+      await middleware.beforeAgent?.({ messages: TASK_MESSAGES } as any);
+      await middleware.afterAgent?.({ messages: TASK_MESSAGES } as any);
+      await jest.runAllTimersAsync();
+
+      const handlers = handlersOf();
+      expect(handlers).toHaveLength(1);
+      expect(handlers[0]?.name).toBe("usageEnvelopeCallbackHandler");
+      expect(handlers[0]?.options?.threadId).toBeUndefined();
+    });
+  });
+
   describe("config wiring", () => {
     it("should apply confidence threshold config", () => {
       const middleware = createKnowledgeFormationMiddleware({

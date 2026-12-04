@@ -124,6 +124,56 @@ describe("Outcome Critic", () => {
         expect(mockModel.invoke).toHaveBeenCalled();
       });
 
+      it("reports the LLM call's usage through a callback handler, with the thread id", async () => {
+        mockModel.invoke.mockResolvedValue({
+          content: JSON.stringify({
+            fulfilled: true,
+            tool_errors: [],
+            confidence: 0.9,
+            reasoning: "done",
+          }),
+        });
+
+        await evaluateTaskOutcome(
+          mockModel as any,
+          [new HumanMessage("List files"), new AIMessage("Listed")],
+          "List files",
+          "thread-7",
+        );
+
+        const options = mockModel.invoke.mock.calls[0]?.[1] as
+          | { callbacks?: Array<{ name?: string; options?: any }> }
+          | undefined;
+        const handler = options?.callbacks?.[0];
+        expect(handler?.name).toBe("usageEnvelopeCallbackHandler");
+        expect(handler?.options?.threadId).toBe("thread-7");
+      });
+
+      it("attaches the usage handler with no thread id when none is given", async () => {
+        mockModel.invoke.mockResolvedValue({
+          content: JSON.stringify({
+            fulfilled: true,
+            tool_errors: [],
+            confidence: 0.9,
+            reasoning: "done",
+          }),
+        });
+
+        await evaluateTaskOutcome(
+          mockModel as any,
+          [new HumanMessage("List files"), new AIMessage("Listed")],
+          "List files",
+        );
+
+        const options = mockModel.invoke.mock.calls[0]?.[1] as
+          | { callbacks?: Array<{ name?: string; options?: any }> }
+          | undefined;
+        expect(options?.callbacks?.[0]?.name).toBe(
+          "usageEnvelopeCallbackHandler",
+        );
+        expect(options?.callbacks?.[0]?.options?.threadId).toBeUndefined();
+      });
+
       it("should not count a read_file marker for an image or a scan as a tool error", async () => {
         mockModel.invoke.mockResolvedValue({
           content: JSON.stringify({

@@ -9,6 +9,7 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import type { BaseMessage } from "@langchain/core/messages";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { logger } from "../utils/logger.js";
+import { createUsageEnvelopeCallbackHandler } from "./usage-callback-handler.js";
 
 /**
  * Task outcome evaluation result
@@ -97,12 +98,14 @@ function resolveMessageType(message: BaseMessage): string {
  * @param model - Language model for evaluation
  * @param messages - Full conversation history
  * @param originalRequest - First user message (task description)
+ * @param threadId - Thread the usage of the LLM call is attributed to, if any
  * @returns Task outcome with confidence score
  */
 export async function evaluateTaskOutcome(
   model: BaseChatModel,
   messages: BaseMessage[],
   originalRequest: string,
+  threadId?: string,
 ): Promise<TaskOutcome> {
   try {
     // Extract tool results and check for errors
@@ -145,12 +148,17 @@ export async function evaluateTaskOutcome(
       tool_errors: toolErrors.slice(0, 3), // First 3 errors
     };
 
-    const response = await model.invoke([
-      new SystemMessage(CRITIC_SYSTEM_PROMPT),
-      new HumanMessage(
-        `Evaluate this task:\n\n${JSON.stringify(context, null, 2)}`,
-      ),
-    ]);
+    // This call runs outside the middleware stack, so report its usage
+    // through a callback handler.
+    const response = await model.invoke(
+      [
+        new SystemMessage(CRITIC_SYSTEM_PROMPT),
+        new HumanMessage(
+          `Evaluate this task:\n\n${JSON.stringify(context, null, 2)}`,
+        ),
+      ],
+      { callbacks: [createUsageEnvelopeCallbackHandler({ threadId })] },
+    );
 
     // Extract text content, handling array responses (e.g., reasoning + text blocks)
     let responseText: string;
