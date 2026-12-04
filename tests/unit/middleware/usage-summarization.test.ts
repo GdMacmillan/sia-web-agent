@@ -67,6 +67,7 @@ async function run(
   summarizationModel: any,
   agentModel: any,
   httpPost: jest.Mock<any>,
+  threadId?: string,
 ) {
   const agent = createAgent({
     model: agentModel,
@@ -80,7 +81,10 @@ async function run(
       createUsageEventsMiddleware({ ...baseOptions, httpPost }),
     ],
   });
-  await agent.invoke({ messages: history });
+  await agent.invoke(
+    { messages: history },
+    threadId ? { configurable: { thread_id: threadId } } : undefined,
+  );
   // Handlers run in the background by default.
   await awaitAllCallbacks();
 }
@@ -133,6 +137,44 @@ describe("withUsageReporting", () => {
     await awaitAllCallbacks();
 
     expect(httpPost).toHaveBeenCalledTimes(1);
+  });
+
+  it("attributes the summarization envelope to the run's thread", async () => {
+    stubFetch();
+    const httpPost = jest.fn<any>().mockResolvedValue(undefined);
+    const m = model();
+    await run(withUsageReporting(m, { ...baseOptions, httpPost }), m, httpPost, "t-42");
+
+    const bodies = httpPost.mock.calls.map((c) => c[1] as any);
+    const summary = bodies.find((b) => b.providerMetadata.generationId === "gen-1");
+    expect(summary.threadId).toBe("t-42");
+  });
+
+  it("sends no thread id when the run has none", async () => {
+    stubFetch();
+    const httpPost = jest.fn<any>().mockResolvedValue(undefined);
+    const m = model();
+    await run(withUsageReporting(m, { ...baseOptions, httpPost }), m, httpPost);
+
+    const bodies = httpPost.mock.calls.map((c) => c[1] as any);
+    const summary = bodies.find((b) => b.providerMetadata.generationId === "gen-1");
+    expect(summary.threadId).toBeUndefined();
+  });
+
+  it("lets an explicit thread id win over the run's", async () => {
+    stubFetch();
+    const httpPost = jest.fn<any>().mockResolvedValue(undefined);
+    const m = model();
+    await run(
+      withUsageReporting(m, { ...baseOptions, httpPost, threadId: "explicit" }),
+      m,
+      httpPost,
+      "t-42",
+    );
+
+    const bodies = httpPost.mock.calls.map((c) => c[1] as any);
+    const summary = bodies.find((b) => b.providerMetadata.generationId === "gen-1");
+    expect(summary.threadId).toBe("explicit");
   });
 
   it("returns a model without withConfig unchanged", () => {
