@@ -53,6 +53,7 @@ import {
   createRemoteToolsMiddleware,
   REMOTE_TOOLS_MIDDLEWARE_NAME,
 } from "./middleware/remote-tools.js";
+import { withUsageReporting } from "./middleware/usage-callback-handler.js";
 import {
   resolveHarnessProfile,
   mergeHarnessProfile,
@@ -462,8 +463,11 @@ export async function createDeepAgent<
   // Core segment after the sub-agent middleware.
   const coreAfterSubagents: AgentMiddleware[] = [
     // Automatically summarizes conversation history when token limits are approached
+    // The summarization call is made from beforeModel, outside the usage
+    // middleware's reach, so it reports usage through a bound handler. The
+    // agent's own calls on `model` are unaffected.
     summarizationMiddleware({
-      model,
+      model: withUsageReporting(model),
       trigger: { tokens: summarizationConfig.triggerTokens },
       keep: { messages: summarizationConfig.keepMessages },
     }),
@@ -525,7 +529,7 @@ export async function createDeepAgent<
       : []),
     // Subagent middleware: Automatic conversation summarization when token limits are approached
     summarizationMiddleware({
-      model: summarizationModel,
+      model: withUsageReporting(summarizationModel),
       trigger: { tokens: summarizationConfig.triggerTokens },
       keep: { messages: summarizationConfig.keepMessages },
     }),

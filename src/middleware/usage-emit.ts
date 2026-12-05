@@ -26,6 +26,33 @@ import { logger } from "../utils/logger.js";
 
 export const POST_TIMEOUT_MS = 2000;
 
+/**
+ * The provider's completion id for an AI message (OpenRouter's `gen-...`).
+ *
+ * `response_metadata` is checked first. ChatOpenRouter does not put the id
+ * there: it sets it on `message.id`, so that is the fallback, but only for an
+ * OpenRouter message and never a `run-` id (the id core assigns from the run
+ * when a provider sent none). Returns undefined when there is no such id.
+ */
+export function extractProviderCompletionId(message: {
+  id?: string;
+  response_metadata?: Record<string, unknown>;
+}): string | undefined {
+  const meta = message.response_metadata ?? {};
+  const fromMeta = (meta.id ?? meta.generation_id) as string | undefined;
+  if (fromMeta) return fromMeta;
+  const id = message.id;
+  if (
+    typeof id === "string" &&
+    id &&
+    meta.model_provider === "openrouter" &&
+    !id.startsWith("run-")
+  ) {
+    return id;
+  }
+  return undefined;
+}
+
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export type HttpPost = (
@@ -240,6 +267,7 @@ export function extractUsageFromLLMResult(
 
   if (message && isAIMessage(message as never)) {
     const aiMessage = message as {
+      id?: string;
       usage_metadata?: {
         input_tokens?: number;
         output_tokens?: number;
@@ -261,9 +289,7 @@ export function extractUsageFromLLMResult(
         string,
         unknown
       >;
-      const generationId = (meta.id ?? meta.generation_id) as
-        | string
-        | undefined;
+      const generationId = extractProviderCompletionId(aiMessage);
       const responseModel = (meta.model ?? meta.model_name) as
         | string
         | undefined;

@@ -23,6 +23,7 @@ import {
   type ApplicationEvent,
 } from "../config/knowledge-formation-config.js";
 import { logger } from "../utils/logger.js";
+import { createUsageEnvelopeCallbackHandler } from "./usage-callback-handler.js";
 import { evaluateTaskOutcome, type TaskOutcome } from "./outcome-critic.js";
 import {
   getTrackedEntities,
@@ -409,6 +410,7 @@ async function extractLearnings(
   messages: BaseMessage[],
   agentType: string,
   startTime: number,
+  threadId?: string,
 ): Promise<ExtractionResult> {
   const { summary, finalMessages, toolCount } = summarizeConversation(messages);
   const duration = Date.now() - startTime;
@@ -422,10 +424,12 @@ async function extractLearnings(
     .replace("{final_messages}", () => finalMessages);
 
   try {
-    const response = await model.invoke([
-      new SystemMessage(EXTRACTION_SYSTEM_PROMPT),
-      new HumanMessage(prompt),
-    ]);
+    // This call runs outside the middleware stack, so report its usage
+    // through a callback handler.
+    const response = await model.invoke(
+      [new SystemMessage(EXTRACTION_SYSTEM_PROMPT), new HumanMessage(prompt)],
+      { callbacks: [createUsageEnvelopeCallbackHandler({ threadId })] },
+    );
 
     // Extract text content, handling array responses (e.g., reasoning + text blocks)
     let content: string;
@@ -555,6 +559,7 @@ async function processLearningsAsync(
   agentType: string,
   startTime: number,
   metrics: KnowledgeFormationMetrics,
+  threadId?: string,
 ): Promise<void> {
   try {
     metrics.tasksProcessed++;
@@ -565,6 +570,7 @@ async function processLearningsAsync(
       messages,
       agentType,
       startTime,
+      threadId,
     );
 
     if (!result.learnings || result.learnings.length === 0) {
@@ -754,6 +760,12 @@ export function createKnowledgeFormationMiddleware(
         return;
       }
 
+      // Undefined when the run config carries no thread id.
+      const threadId: string | undefined =
+        runConfig?.configurable?.thread_id != null
+          ? String(runConfig.configurable.thread_id)
+          : undefined;
+
       // Fire-and-forget async processing for learning extraction
       setImmediate(() => {
         processLearningsAsync(
@@ -763,6 +775,7 @@ export function createKnowledgeFormationMiddleware(
           agentType,
           taskStartTime,
           metrics,
+          threadId,
         ).catch((err) => {
           logger.error({ err }, "[KnowledgeFormation] Async processing failed");
         });
@@ -791,6 +804,7 @@ export function createKnowledgeFormationMiddleware(
                   model,
                   messages,
                   originalRequest,
+                  threadId,
                 );
 
                 // Update tracked learnings with outcome

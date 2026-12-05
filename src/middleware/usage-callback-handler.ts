@@ -42,6 +42,54 @@ export class UsageEnvelopeCallbackHandler extends BaseCallbackHandler {
   }
 }
 
+/**
+ * Report usage for calls made outside the middleware stack (the summarization
+ * middleware invokes its model from `beforeModel`, which `wrapModelCall` never
+ * sees).
+ *
+ * Returns a view of `model` whose `invoke` runs with a usage handler added.
+ * The original is untouched, so the agent's own calls on it stay reported by
+ * the usage middleware alone. A callback handler is never told the run's
+ * `configurable` (core copies only primitive values into tracer metadata, not
+ * into the metadata a handler receives), so the thread id is read here, from
+ * the config the caller passes to `invoke`; an explicit `options.threadId`
+ * wins. The caller's own callbacks are kept: `withConfig` concatenates them
+ * with the handler. A model without `withConfig` is returned as is.
+ */
+export function withUsageReporting<T>(
+  model: T,
+  options: UsageEnvelopeCallbackHandlerOptions = {},
+): T {
+  const bindable = model as unknown as {
+    withConfig?: (config: { callbacks: BaseCallbackHandler[] }) => {
+      invoke: (input: unknown, config?: unknown) => unknown;
+    };
+  };
+  if (typeof bindable.withConfig !== "function") return model;
+  return new Proxy(model as object, {
+    get(target, prop) {
+      if (prop === "invoke") {
+        return (input: unknown, config?: any) => {
+          const fromRun = config?.configurable?.thread_id;
+          const threadId =
+            options.threadId ||
+            (typeof fromRun === "string" && fromRun ? fromRun : undefined);
+          const handler = createUsageEnvelopeCallbackHandler({
+            ...options,
+            threadId,
+          });
+          const bound = bindable.withConfig!.call(target, {
+            callbacks: [handler],
+          });
+          return bound.invoke(input, config);
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as T;
+}
+
 export function createUsageEnvelopeCallbackHandler(
   options: UsageEnvelopeCallbackHandlerOptions = {},
 ): UsageEnvelopeCallbackHandler {

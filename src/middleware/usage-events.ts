@@ -20,6 +20,7 @@ import { createMiddleware, type AgentMiddleware } from "langchain";
 import { AIMessage, isAIMessage } from "@langchain/core/messages";
 import {
   emitUsageEnvelope,
+  extractProviderCompletionId,
   readCacheWriteTokensFromMessage,
   type HttpPost,
   type UsageEnvelopeParams,
@@ -79,9 +80,7 @@ export function createUsageEventsMiddleware(
         string,
         unknown
       >;
-      const generationId = (meta.id ?? meta.generation_id) as
-        | string
-        | undefined;
+      const generationId = extractProviderCompletionId(aiMessage);
       const responseModel = (meta.model ?? meta.model_name) as
         | string
         | undefined;
