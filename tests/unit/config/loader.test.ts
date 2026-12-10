@@ -719,6 +719,26 @@ describe("loadConfig", () => {
       }
     });
 
+    it("reads the folders the host granted", () => {
+      process.env.OPENROUTER_API_KEY = "sk-key";
+      process.env.SIA_GRANTED_DIRS = JSON.stringify([
+        { path: "/var/host/projects", access: "write", name: "projects" },
+      ]);
+      try {
+        expect(loadConfig().runtime.grantedDirs).toEqual([
+          { path: "/var/host/projects", access: "write", name: "projects" },
+        ]);
+      } finally {
+        delete process.env.SIA_GRANTED_DIRS;
+      }
+    });
+
+    it("grants no folders when the host names none", () => {
+      process.env.OPENROUTER_API_KEY = "sk-key";
+      delete process.env.SIA_GRANTED_DIRS;
+      expect(loadConfig().runtime.grantedDirs).toEqual([]);
+    });
+
     it("reports the temp directory the operating system gives this process", () => {
       process.env.OPENROUTER_API_KEY = "sk-key";
       expect(loadConfig().runtime.tempDir).toBe(os.tmpdir());

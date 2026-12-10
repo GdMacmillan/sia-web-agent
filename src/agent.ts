@@ -233,6 +233,7 @@ async function getBasePrompt(options: SystemContextOptions): Promise<string> {
     options.sandboxMechanism ?? null,
     options.agentSourceVersion ?? null,
     options.inboxDir ?? null,
+    options.grantedDirs ?? null,
     options.tempDir ?? null,
   ]);
   let prompt = basePromptCache.get(key);
@@ -308,6 +309,12 @@ export async function createDeepAgent<
   if (runtimeConfig.runtime.inboxDir) {
     allowPathRootResolved(runtimeConfig.runtime.inboxDir);
   }
+  // Folders the host granted (the agent's own projects folder, for one) are
+  // also outside the project root. What may be done there is the host's to
+  // enforce; the file tools only need to reach them.
+  for (const dir of runtimeConfig.runtime.grantedDirs ?? []) {
+    allowPathRootResolved(dir.path);
+  }
   // Scratch files belong in the process's temp directory, which is also
   // outside the project root; the file tools may read and write there.
   allowPathRootResolved(runtimeConfig.runtime.tempDir);
@@ -341,6 +348,7 @@ export async function createDeepAgent<
     sandboxMechanism: runtimeConfig.runtime.sandboxMechanism,
     agentSourceVersion: runtimeConfig.runtime.agentSourceVersion,
     inboxDir: runtimeConfig.runtime.inboxDir,
+    grantedDirs: runtimeConfig.runtime.grantedDirs,
     tempDir: runtimeConfig.runtime.tempDir,
   });
   const promptConfig = normalizeSystemPrompt(systemPrompt);

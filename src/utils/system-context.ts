@@ -23,6 +23,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { release } from "node:os";
 import { getProjectRoot } from "./path-utils.js";
+import type { GrantedDir } from "../config/schema.js";
 
 /**
  * Options for building system context
@@ -48,6 +49,8 @@ export interface SystemContextOptions {
   agentSourceVersion?: string;
   /** Directory holding files a user attached. Omitted when absent. */
   inboxDir?: string;
+  /** Folders the host granted, one line each. Omitted when empty. */
+  grantedDirs?: readonly GrantedDir[];
   /** Writable directory for scratch files. Omitted when absent. */
   tempDir?: string;
 }
@@ -173,6 +176,11 @@ function hostEnvLines(options: SystemContextOptions): string[] {
 
   const inboxDir = nonEmpty(options.inboxDir);
   if (inboxDir) lines.push(`Attached files (read-only): ${inboxDir}`);
+
+  for (const dir of options.grantedDirs ?? []) {
+    const access = dir.access === "write" ? "writable" : "read-only";
+    lines.push(`Granted folder "${dir.name}" (${access}): ${dir.path}`);
+  }
 
   const tempDir = nonEmpty(options.tempDir);
   if (tempDir) lines.push(`Temp directory (writable): ${tempDir}`);

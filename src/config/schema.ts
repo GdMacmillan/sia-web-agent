@@ -244,6 +244,16 @@ export interface ServicesConfig {
 // Runtime Configuration
 // ============================================================================
 
+/** A folder the host granted the agent beyond its project root. */
+export interface GrantedDir {
+  /** Absolute path, as the host stated it. */
+  path: string;
+  /** What the host granted: `read`, or `write` (which includes read). */
+  access: "read" | "write";
+  /** A short name for the folder, stated in the environment block. */
+  name: string;
+}
+
 export interface RuntimeConfig {
   /** Log verbosity (default: info) */
   logLevel: "debug" | "info" | "warn" | "error" | "silent";
@@ -344,6 +354,13 @@ export interface RuntimeConfig {
    * root, and the environment block names it. Unset means no such directory.
    */
   inboxDir?: string;
+  /**
+   * Folders the host granted beyond the project root (`SIA_GRANTED_DIRS`),
+   * such as a folder for the agent's own projects. The file tools may reach
+   * each, and the environment block names each with its access. Empty when
+   * the host granted none.
+   */
+  grantedDirs?: GrantedDir[];
   /**
    * The directory for scratch files, as the operating system reports it for
    * this process (`TMPDIR` on POSIX, `TEMP`/`TMP` on Windows). A confined
