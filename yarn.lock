@@ -1707,10 +1707,10 @@
     uuid "^14.0.0"
     zod "^3.25.76 || ^4"
 
-"@langchain/core@1.5.0":
-  version "1.5.0"
-  resolved "https://registry.yarnpkg.com/@langchain/core/-/core-1.5.0.tgz#219f2d9970ae074aec1b1de3e27f7a14c374954d"
-  integrity sha512-MhkmHmiBr5iNNJNt2OV6JE91953fIVwI4/krM8De4sKjBZTs/aXxAk3iRJ9i7fuUzd4qFHTcUf6e7Fmtp4B9ug==
+"@langchain/core@1.5.1":
+  version "1.5.1"
+  resolved "https://registry.yarnpkg.com/@langchain/core/-/core-1.5.1.tgz#41133473ab5bb68a3d79f95e4cd4a41abc4cceb9"
+  integrity sha512-vPtTZGYxzpJBDJ4BHkPJZpC4+ceAFl+Fs1YCXy2VQiUsPRvNEJmXIE/sJLza5MroKRltPLMfJ/qIsSPHqUBr1w==
   dependencies:
     "@cfworker/json-schema" "^4.1.4"
     "@standard-schema/spec" "^1.1.0"
@@ -4947,20 +4947,20 @@ keyv@^5.6.0:
   dependencies:
     "@keyv/serialize" "^1.1.1"
 
-langchain@1.6.7:
-  version "1.6.7"
-  resolved "https://registry.yarnpkg.com/langchain/-/langchain-1.6.7.tgz#7e5a8a6c978e7e842a9ceddcf9a69d6565103ce0"
-  integrity sha512-dahToKwQzAFXvXuwOcZYRW+Zp1fm88syblfIdeUhnu0O+kZ0v/8DoPkU7pG+rnLIcbfbPTO3shgzUZdVKBlSNA==
+langchain@1.6.8:
+  version "1.6.8"
+  resolved "https://registry.yarnpkg.com/langchain/-/langchain-1.6.8.tgz#386030eccd79d2347e601c6031ccc7c8d25826bc"
+  integrity sha512-sLyuJ69OI39O+8Mtw0PZbc6nN70oJKq1GuM513lJiloa2I/tFU2HDjMh870nA2Qu13Zy7kfVYjswxEFoBSwycA==
   dependencies:
     "@langchain/langgraph" "^1.7.2"
     "@langchain/langgraph-checkpoint" "^1.2.2"
     langsmith ">=0.11.0 <1.0.0"
     zod "^4.6.6"
 
-langsmith@0.13.1, "langsmith@>=0.11.0 <1.0.0", "langsmith@>=0.4.0 <1.0.0":
-  version "0.13.1"
-  resolved "https://registry.yarnpkg.com/langsmith/-/langsmith-0.13.1.tgz#5104c646e887829d0e95eea239883404f95799f3"
-  integrity sha512-9MIiVbmyFI0f1VVNp5eYVrsQGVKa/w+Rc1LvX/q5ooH73SdppTaK010pWXGxK6cxbzxX+3AaCzSPJ+QsxZGckA==
+langsmith@0.14.0, "langsmith@>=0.11.0 <1.0.0", "langsmith@>=0.4.0 <1.0.0":
+  version "0.14.0"
+  resolved "https://registry.yarnpkg.com/langsmith/-/langsmith-0.14.0.tgz#db6f1e5121ef9b5f579e89ef11f9b540959deb3d"
+  integrity sha512-GpOpjx2rfsfKD6A4nnWfG9kxYbLlx9//catR1eCUwW/nMQxj4Mq2OQL7NJO9MQ5ZcGnvgsnUZdxBZLd2JJC1qA==
   dependencies:
     p-queue "6.6.2"
 
