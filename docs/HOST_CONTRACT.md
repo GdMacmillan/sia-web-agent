@@ -59,6 +59,7 @@ about the model and the machine it runs on:
 | `SIA_SANDBOX_MECHANISM` | What does the confining (e.g. `seatbelt`, `landlock+seccomp`). Stated alongside the status; omitted when unset. | No |
 | `SIA_AGENT_SOURCE_VERSION` | The version of this source tree the host staged and runs. Stated in the environment block; omitted when unset. Drift from it is reported per request (§3.5). | No |
 | `SIA_INBOX_DIR` | Absolute path of the directory where the host stores files a person attached to a message (§1.8). The file tools may read it in addition to the project root; stated in the environment block. Omitted when unset. | No |
+| `SIA_GRANTED_DIRS` | JSON array of folders the host granted beyond the project root (§1.9), such as one for the agent's own projects. The file tools may reach each; each is stated in the environment block with its access. Omitted when the host grants none. | No |
 | `TMPDIR` (`TEMP` / `TMP` on Windows) | A writable directory for scratch files. The agent states it in the environment block and in its shell tool's description, and its file tools may read and write under it. A host that denies the process the system-wide temp directory must set this to one the process can write, or the agent has nowhere to put scratch files. Falls back to the operating system's default. | No |
 
 The model and machine facts are the host's to supply because the host
@@ -184,6 +185,33 @@ retrieved text cannot pose as an attachment. A host that wraps other people's
 messages in its own envelope should escape it there too.
 
 With `SIA_INBOX_DIR` unset none of this applies, and the tag is ordinary text.
+
+### 1.9 Granted folders (optional)
+
+A host may grant the agent folders outside its project root and name them in
+`SIA_GRANTED_DIRS`, a JSON array:
+
+```json
+[{ "path": "/abs/agent-projects/a1", "access": "write", "name": "projects" }]
+```
+
+`path` is absolute, `access` is `read` or `write` (write includes read), and
+`name` is a short label (letters, digits, space, `.`, `_`, `-`; at most 64
+characters, starting with a letter or digit). The agent's file tools may reach
+under each path, and the environment block states each as
+`Granted folder "<name>" (writable|read-only): <path>`.
+
+The grant is the host's to enforce: the agent does not check `access` before a
+write, so a host that confines the agent process should allow exactly what it
+granted there and nothing more. The agent reads the list leniently and never
+widens it. A value that is not a JSON array grants nothing; an entry with a
+missing field, a relative path, a control character, an unknown `access` or
+a name outside the rule above is skipped; a path named twice keeps its first
+entry; entries past the 32nd are ignored. A folder may be empty at startup.
+
+The variable is read once at startup, so a change takes a restart. A host that
+grants one folder for the agent's own work should name it `projects`; an
+agent's skills may look for that name.
 
 ---
 

@@ -29,6 +29,7 @@ import {
   DEFAULT_OUTCOME_CONFIG,
   type SensitivityPreset,
 } from "./knowledge-formation-config.js";
+import { parseGrantedDirs } from "./granted-dirs.js";
 import { LLM_PROVIDERS, PROVIDER_ENV_PREFIXES } from "./llm-providers.js";
 
 // ============================================================================
@@ -375,6 +376,7 @@ function loadRuntimeConfig(): RuntimeConfig {
     sandboxMechanism: env("SIA_SANDBOX_MECHANISM")?.trim() || undefined,
     agentSourceVersion: env("SIA_AGENT_SOURCE_VERSION")?.trim() || undefined,
     inboxDir: env("SIA_INBOX_DIR")?.trim() || undefined,
+    grantedDirs: parseGrantedDirs(env("SIA_GRANTED_DIRS")),
     // The OS resolves this from the process environment (TMPDIR, TEMP, TMP).
     tempDir: tmpdir(),
   };
