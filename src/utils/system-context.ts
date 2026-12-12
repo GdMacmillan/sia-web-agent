@@ -177,9 +177,17 @@ function hostEnvLines(options: SystemContextOptions): string[] {
   const inboxDir = nonEmpty(options.inboxDir);
   if (inboxDir) lines.push(`Attached files (read-only): ${inboxDir}`);
 
-  for (const dir of options.grantedDirs ?? []) {
+  const grantedDirs = options.grantedDirs ?? [];
+  for (const dir of grantedDirs) {
     const access = dir.access === "write" ? "writable" : "read-only";
     lines.push(`Granted folder "${dir.name}" (${access}): ${dir.path}`);
+  }
+  if (grantedDirs.length > 0) {
+    // The variable is a JSON list, and a model that sees its name tends to
+    // `cd` into it. Point it at the paths already listed.
+    lines.push(
+      "SIA_GRANTED_DIRS holds these folders as JSON, not as a path: use the paths listed above.",
+    );
   }
 
   const tempDir = nonEmpty(options.tempDir);
