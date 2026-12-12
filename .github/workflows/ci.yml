@@ -13,6 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents: the version check below
+          # compares the target branch's tip with the merged result.
+          fetch-depth: 2
       # Releases are consumed as source archives and unpacked on every
       # supported OS, and some can't create symbolic links without extra
       # privileges. Commit a file's contents rather than a link to it.
@@ -28,6 +32,12 @@ jobs:
         with:
           node-version: '24'
           cache: 'yarn'
+      # A release is cut only for a version that has no tag yet, so a change
+      # that ships must carry a new version or it is merged and never
+      # released. Dependabot's updates are exempt: they ride the next release.
+      - name: Require a version bump
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        run: node .github/scripts/check-version-bump.mjs
       - run: yarn install --frozen-lockfile
       - run: yarn typecheck
       - run: yarn lint

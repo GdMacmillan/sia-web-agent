@@ -428,6 +428,16 @@ for the upstream-sync playbook.
 - Commit messages: imperative, lowercase first word, reference files
   by path. Don't include AI co-author trailers (we don't credit the
   tool in this repo).
+- **Releases:** a push to `main` cuts the tag `v<version>` and a release
+  only when the `version` in `package.json` has no tag yet
+  (`.github/workflows/release.yml`); otherwise it does nothing and stays
+  green. So a PR that changes anything a release runs must carry a new
+  version, and CI fails it when it doesn't
+  (`.github/scripts/check-version-bump.mjs`, which lists the paths that
+  don't count: CI, docs, tests, the top-level README, SECURITY and
+  CLAUDE.md, and the lint and test configuration). Prompts and skills
+  count. Dependabot's PRs are exempt; their updates ride the next
+  release.
 
 ## Graph-memory service spec stubs (`src/vendor/svc-rpc/graph-memory/`)
 
