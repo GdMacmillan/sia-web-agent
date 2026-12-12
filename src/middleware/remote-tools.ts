@@ -25,7 +25,12 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createMiddleware, ToolMessage, type AgentMiddleware } from "langchain";
+import {
+  createMiddleware,
+  HumanMessage,
+  ToolMessage,
+  type AgentMiddleware,
+} from "langchain";
 import type { StructuredToolInterface } from "@langchain/core/tools";
 import { z } from "zod";
 
@@ -33,6 +38,7 @@ import { getConfig } from "../config/index.js";
 import type { RuntimeConfig } from "../config/schema.js";
 import { isSafePath } from "../utils/skills-loader.js";
 import { logger } from "../utils/logger.js";
+import { wrapHostContext } from "../utils/host-context.js";
 import { isToolExcluded } from "./tool_exclusion.js";
 
 /** The name this middleware registers under. */
@@ -43,6 +49,9 @@ const REMOTE_PREFIX = "mcp__";
 
 /** Per-call timeout for a remote tool. */
 const REMOTE_TOOL_TIMEOUT_MS = 60_000;
+
+/** Most characters of one server's instructions the model is shown. */
+export const MAX_SERVER_INSTRUCTIONS_CHARS = 4_000;
 
 const SERVER_NAME = /^[a-z][a-z0-9-]*$/;
 const ENV_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
@@ -235,13 +244,58 @@ interface ToolSet {
   /** Stable order: servers by name, tools in the order the server listed them. */
   tools: RemoteTool[];
   scopes: Map<string, string[] | undefined>;
+  /** What each connected server said about itself: trimmed, capped, non-empty. */
+  instructions: Map<string, string>;
 }
 
 const EMPTY_TOOL_SET: ToolSet = {
   close: async () => undefined,
   tools: [],
   scopes: new Map(),
+  instructions: new Map(),
 };
+
+/**
+ * Read each connected server's `instructions` from its initialize result.
+ * Any failure means "no instructions" for that server (or for all, when the
+ * client cannot be asked) and never costs a server its tools.
+ */
+async function readInstructions(
+  client: {
+    getClient: (name: string) => Promise<unknown>;
+  },
+  names: string[],
+): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  for (const name of names) {
+    try {
+      const connected = (await client.getClient(name)) as
+        { getInstructions?: () => unknown } | undefined;
+      const raw = connected?.getInstructions?.();
+      if (typeof raw !== "string") continue;
+      let text = raw.trim();
+      if (text === "") continue;
+      if (text.length > MAX_SERVER_INSTRUCTIONS_CHARS) {
+        logger.warn(
+          {
+            server: name,
+            chars: text.length,
+            cap: MAX_SERVER_INSTRUCTIONS_CHARS,
+          },
+          "remote tools: server instructions truncated",
+        );
+        text = text.slice(0, MAX_SERVER_INSTRUCTIONS_CHARS).trimEnd();
+      }
+      found.set(name, text);
+    } catch (error) {
+      logger.warn(
+        { server: name, error: String(error) },
+        "remote tools: reading server instructions failed",
+      );
+    }
+  }
+  return found;
+}
 
 /** `mcp__<server>__<tool>` → `<server>`; server names never contain `__`. */
 function serverOf(toolName: string): string | undefined {
@@ -308,13 +362,21 @@ async function buildToolSet(contents: ServersFileContents): Promise<ToolSet> {
     const tools = names.flatMap((server) =>
       (byServer.get(server) ?? []).map((tool) => ({ tool, server })),
     );
+    const instructions = await readInstructions(client, names);
     logger.info(
-      { servers: names, tools: tools.length },
+      {
+        servers: names,
+        tools: tools.length,
+        instructionChars: Object.fromEntries(
+          [...instructions].map(([server, text]) => [server, text.length]),
+        ),
+      },
       "remote tools: servers connected",
     );
     return {
       close,
       tools,
+      instructions,
       scopes: new Map(
         names.map((name) => [name, contents.servers[name].scope]),
       ),
@@ -377,6 +439,34 @@ function activeTools(set: ToolSet, scopes: readonly string[]): RemoteTool[] {
   });
 }
 
+/**
+ * The one message that carries what the active servers say about
+ * themselves, or `undefined` when none has anything to say. Sorted by server
+ * name so the text is byte-identical for the same tool set and scopes.
+ */
+function serversMessage(
+  set: ToolSet,
+  scopes: readonly string[],
+  excluded: ReadonlySet<string>,
+): string | undefined {
+  const sections = [...set.instructions.keys()]
+    .sort()
+    .filter((server) => {
+      const scope = set.scopes.get(server);
+      if (scope !== undefined && !scope.some((s) => scopes.includes(s))) {
+        return false;
+      }
+      // A server the exclusion grammar removes whole shows nothing.
+      return !isToolExcluded(`${REMOTE_PREFIX}${server}__`, excluded);
+    })
+    .map((server) => `## ${server}\n${set.instructions.get(server)}`);
+  if (sections.length === 0) return undefined;
+  return wrapHostContext(
+    { source: "server", kind: "servers" },
+    sections.join("\n\n"),
+  );
+}
+
 function toolNameOf(tool: unknown): string | undefined {
   return tool !== null &&
     typeof tool === "object" &&
@@ -412,6 +502,7 @@ export function createRemoteToolsMiddleware(
 
     wrapModelCall: async (request, handler) => {
       let extra: StructuredToolInterface[] = [];
+      let serversText: string | undefined;
       try {
         const set = await registry.refresh();
         const have = new Set(
@@ -420,16 +511,34 @@ export function createRemoteToolsMiddleware(
         extra = activeTools(set, scopesOf(request.runtime?.configurable))
           .map(({ tool }) => tool)
           .filter((tool) => !have.has(tool.name));
+        serversText = serversMessage(
+          set,
+          scopesOf(request.runtime?.configurable),
+          excluded,
+        );
       } catch (error) {
         logger.warn(
           { error: String(error) },
           "remote tools: advertising failed",
         );
       }
-      if (extra.length === 0) return handler(request);
+      if (extra.length === 0 && serversText === undefined) {
+        return handler(request);
+      }
+      // Request-only: nothing here is written to state.
       return handler({
         ...request,
-        tools: [...(request.tools ?? []), ...extra],
+        ...(extra.length > 0
+          ? { tools: [...(request.tools ?? []), ...extra] }
+          : {}),
+        ...(serversText !== undefined
+          ? {
+              messages: [
+                new HumanMessage({ content: serversText }),
+                ...request.messages,
+              ],
+            }
+          : {}),
       });
     },
 
