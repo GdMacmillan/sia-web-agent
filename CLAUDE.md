@@ -52,20 +52,24 @@ src/                     # agent source
 ├── system-prompts.ts    # loads prompts from /prompts
 ├── backend-config.ts    # default filesystem backend factory
 ├── backends/            # filesystem backend implementations
-├── clients/             # HTTP clients (graph-memory)
 ├── code-execution/      # TS/JS execution via tsx (plain child process, not sandboxed)
+├── code-interpreter/    # opt-in QuickJS WASM REPL (`eval`), vendored from @langchain/quickjs
 ├── components/          # on-disk component loader, SDK, contract runner
 ├── config/              # env-driven config loader + model factories
 ├── middleware/          # all middleware
+├── permissions/         # first-match-wins path rules for the file tools
+├── profiles/            # harness profiles
 ├── schemas/             # zod schemas
 ├── subagents/           # sub-agent runtime infra
 ├── tools/               # tool definitions
 ├── types/               # shared types
 ├── utils/               # shared utilities
+├── vendor/              # vendored code
 └── web-search/          # Tavily backend
 components/              # seed component versions (execute-code, image-generation)
-prompts/                 # manager / planner / researcher / answer system prompts
+prompts/                 # system prompts: manager, planner, researcher, answer, plus shared and no-web-search
 skills/                  # extended capabilities loaded on demand
+scripts/                 # maintenance scripts (prompt budget, seed sync)
 tests/                   # unit, integration, debugging
 docs/                    # reference documentation
 ```
@@ -130,19 +134,23 @@ the orchestrator:
 - **Search** (`custom-tools.ts`): `search` — ripgrep-based codebase
   search
 - **Bash** (`tools/bash-tool.ts`): `bash` — shell command execution
-- **Web Search** (`tools/web-search-tool.ts`): `web_search` (Tavily)
+- **Web** (`tools/web-search-tool.ts`): `web_search`, `web_extract`,
+  `web_crawl`, `web_map` over Tavily. Registered all-or-nothing: with no
+  `TAVILY_API_KEY` none of the four is advertised, and the
+  `no-web-search` prompt says so.
 - **Task Delegation** (`subagents.ts`): `task` — delegate to sub-agents
   with context isolation
 - **Skills** (`skills.ts`): `load_skill` — dynamically load a skill by
   name (progressive disclosure)
 - **Checklists** (`tools/checklist-tools.ts`): `create_checklist`,
-  `check_item`, `get_checklist`, and others
+  `check_item`, `get_checklist`, and others (a deferred group, below)
 - **Self-task** (`tools/self-task-tool.ts`): `start_self_task` — open a
   thread on the agent's own server and start a run in it (background
   work; one per conversation, no nesting). The server URL comes from
   `SIA_SERVER_URL`, else the agent's own `--port`, else `:2024`.
 - **Component authoring** (`tools/component-tools.ts`, pure part in
-  `components/authoring.ts`): `describe_component`,
+  `components/authoring.ts`): `describe_component`, `create_component`
+  (a new component's first version, or a new skill with kind `skill`),
   `prepare_component_version`, `run_component_contract`,
   `announce_component_version` — iterate a component version under
   `SIA_COMPONENTS_DIR` (never the seed root, never `current`); the
@@ -186,6 +194,18 @@ the orchestrator:
   the agent runs on and no other. A tool never throws; a host without log
   reading (HTTP 403) gets a plain "needs an update" sentence. Orchestrator
   only.
+- **Remote tools** (`remote-tools.ts`): tools from the HTTP tool servers
+  the host lists in `SIA_SERVERS_FILE`, named `mcp__<server>__<tool>`. A
+  server tagged with a scope is active only on runs the host marks with
+  that scope. See [`docs/COMPONENTS.md`](docs/COMPONENTS.md) §7.
+
+**Deferred tools** (`deferred-tools.ts`): some groups stay out of the
+advertised list until their skill is loaded, and one line in the system
+message names each group and its skill. The checklist tools follow
+`load_skill("checklist")`, the image tools `load_skill("image")`, and the
+component-building tools (`create_component`, `prepare_component_version`,
+`run_component_contract`, `announce_component_version`)
+`load_skill("iterate-component")`, in a self-task only.
 
 ## Middleware
 
