@@ -50,6 +50,16 @@ directly in `dependabot-auto-merge.yml` instead of trusting that field.
 
 ---
 
+## Version bumps
+
+`ci.yml` fails a PR that changes shipped files without a new `version`
+in `package.json` (`.github/scripts/check-version-bump.mjs`). Dependabot's
+PRs skip that step: a dependency update is merged without a bump and
+goes out with the next release. A hand-made PR that gathers several
+dependency updates is not exempt and carries its own bump.
+
+---
+
 ## Why no auto-approval step
 
 GitHub blocks a workflow's own `GITHUB_TOKEN` from approving a PR unless

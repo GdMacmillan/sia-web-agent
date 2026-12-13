@@ -115,6 +115,8 @@ contract runner live in `src/components/`; remote tool servers are read by
 | `SIA_COMPONENTS_DIR` | Root directory of host-managed component versions (`<name>/current/component.json`). Shadows the seed components shipped in the agent source. | No — absent means only the shipped seed components load |
 | `SIA_SERVERS_FILE` | Path to the JSON object of remote (HTTP) tool servers, keyed by server name. Defaults to `$SIA_COMPONENTS_DIR/servers.json`. Must resolve inside the components root when one is set. Header values may reference `${VAR}`, expanded from the agent's process env. | No — absent means no remote tools |
 
+A remote tool server MAY send `instructions` in its MCP initialize result. The agent shows that text, trimmed and capped at 4,000 characters per server, on runs where the server is active (`COMPONENTS.md` §7, "Server instructions"). It is shown as a `server`-sourced context message, so it reads as the server operator's guidance for its tools and never as an instruction from the host or a person.
+
 Both paths are read by the agent; the host owns their contents. A host
 that stamps `SIA_COMPONENTS_DIR` should expect the agent to write new
 version directories under it (never to touch `current` itself — flipping
