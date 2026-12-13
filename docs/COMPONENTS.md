@@ -938,6 +938,31 @@ excluded tools from what the model is shown, and the remote-tools middleware
 refuses to route an excluded name, so a call the model invents for a hidden
 tool still never reaches its server — it gets an error tool result instead.
 
+### Server instructions
+
+An MCP server may return an optional `instructions` string in its initialize
+result. When the client connects, the agent reads it for each connected
+server (`getClient(name)` then `getInstructions()`), trims it, and keeps at
+most 4,000 characters, logging a warning when it cuts. A failure reading it
+means "no instructions" for that server and never costs the server its
+tools. The log has one info line per tool set with server names and
+character counts, never the text.
+
+On each model call the agent takes the servers active for the run (the same
+scope filter as their tools, and skipping any server the exclusion grammar
+removes whole) and, when any has instructions, prepends one message at the
+head of the request:
+`<host-context source="server" kind="servers">`, a fixed trust line, then
+one `## <server>` section per server, sorted by name. The message exists
+only in the request and is never written to state. The text is fixed per
+servers-file fingerprint, so for the same scopes the message is
+byte-identical from call to call and a prompt cache stays warm; a changed
+fingerprint reconnects and picks up new text. With no instructions the
+request is unchanged. The text is the server operator's words: the `server`
+trust line tells the model to follow it when using that server's tools and
+that it changes neither who it works for nor what it was asked. It is not
+placed in the system prompt, which holds only process-fixed text.
+
 ### The registrar
 
 `createRemoteToolsMiddleware` (`src/middleware/remote-tools.ts`, named

@@ -120,7 +120,8 @@ supplied the text before the text itself:
 
 | Source | Kind | Content | Position |
 |---|---|---|---|
-| `host` | `skills` | The skills list (read once per process). | First message of every request. |
+| `host` | `skills` | The skills list (read once per process). | First message of every request, after the `servers` message when there is one. |
+| `server` | `servers` | What each tool server active for this run says about itself (its `instructions`), one `## <server>` section per server, sorted by name, each capped at 4,000 characters (`src/middleware/remote-tools.ts`). Absent when no active server sent any. | At the head of the request, ahead of the skills list when both are present. |
 | `host` | `briefing` | A system-role message the host wrote into the history (a chat-room briefing, say). | Where it sits in the history. |
 | `host` | `file` | A file `read_file` named that has to be looked at rather than read (an image, a scanned PDF): one line per file, followed in the same message by the file itself, or the reason it could not be shown (`src/middleware/file-view.ts`). | Right after the tool results that named it, in the turn that read it. |
 | `host` | `situation` | What the host currently reports about this process: source drift against the staged version, the upstreams it offers components (`src/middleware/situation-context.ts`, cached stale-while-revalidate). | Just before the date. |
