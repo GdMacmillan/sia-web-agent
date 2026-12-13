@@ -22,9 +22,11 @@ Three jobs, three tools:
 | Change | the image kit, `kit.ts` in this skill, in `execute_code` |
 
 Loading this skill is what makes `generate_image` and `list_image_models`
-available. They exist only when the provider is OpenRouter and a key is set. If
-they are not in your tools after loading, say that image generation is not
-available here; looking and editing still work.
+available. They exist only when the provider is OpenRouter and a key is set: an
+agent whose provider is Anthropic cannot generate images, and switching its
+provider to OpenRouter brings them back. If they are not in your tools after
+loading, say that image generation is not available here and why; looking and
+editing still work.
 
 ## Make an image
 

@@ -29,6 +29,8 @@ beforeEach(() => {
   delete process.env.OPENROUTER_HEAVY_THINKING_MODEL;
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_MODEL;
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_MODEL;
   delete process.env.LLM_API_KEY;
   delete process.env.LLM_MODEL;
   delete process.env.LLM_BASE_URL;
@@ -98,6 +100,27 @@ describe("validateConfig", () => {
 
       expect(result.valid).toBe(false);
       expect(result.errors[0]).toContain("OPENAI_API_KEY");
+    });
+
+    it("errors when anthropic provider has no API key, and says where to get one", () => {
+      process.env.LLM_PROVIDER = "anthropic";
+
+      const config = loadConfig();
+      const result = validateConfig(config);
+
+      expect(result.valid).toBe(false);
+      expect(result.errors[0]).toContain("ANTHROPIC_API_KEY is required");
+      expect(result.errors[0]).toContain("https://platform.claude.com/settings/keys");
+    });
+
+    it("accepts the anthropic provider with a key", () => {
+      process.env.LLM_PROVIDER = "anthropic";
+      process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+      process.env.TAVILY_API_KEY = "tvly-test-key";
+
+      const result = validateConfig(loadConfig());
+
+      expect(result.valid).toBe(true);
     });
 
     it("does not error for local providers without API key", () => {

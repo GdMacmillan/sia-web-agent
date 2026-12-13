@@ -210,11 +210,11 @@ export async function generateHypotheticalDocument(
     const model = await createMemoryModel();
     const prompt = config.promptTemplate.replace("{query}", query);
 
-    // Emit raw token usage for this side-channel LLM call (AGI-312).
+    // Emit raw token usage for this side-channel LLM call.
     const response = await model.invoke(prompt, {
       callbacks: [createUsageEnvelopeCallbackHandler()],
     });
-    const hypotheticalDoc = response.content.toString();
+    const hypotheticalDoc = response.text;
 
     // Cache the result
     hydeCache!.set(query, hypotheticalDoc);

@@ -27,11 +27,13 @@ import { logger } from "../utils/logger.js";
 export const POST_TIMEOUT_MS = 2000;
 
 /**
- * The provider's completion id for an AI message (OpenRouter's `gen-...`).
+ * The provider's completion id for an AI message (OpenRouter's `gen-...`,
+ * Anthropic's `msg_...`).
  *
  * `response_metadata` is checked first. ChatOpenRouter does not put the id
- * there: it sets it on `message.id`, so that is the fallback, but only for an
- * OpenRouter message and never a `run-` id (the id core assigns from the run
+ * there, and ChatAnthropic does not when it streams: both set it on
+ * `message.id`, so that is the fallback, but only for a message from one of
+ * those providers and never a `run-` id (the id core assigns from the run
  * when a provider sent none). Returns undefined when there is no such id.
  */
 export function extractProviderCompletionId(message: {
@@ -42,12 +44,11 @@ export function extractProviderCompletionId(message: {
   const fromMeta = (meta.id ?? meta.generation_id) as string | undefined;
   if (fromMeta) return fromMeta;
   const id = message.id;
-  if (
-    typeof id === "string" &&
-    id &&
-    meta.model_provider === "openrouter" &&
-    !id.startsWith("run-")
-  ) {
+  if (typeof id !== "string" || !id) return undefined;
+  if (meta.model_provider === "openrouter" && !id.startsWith("run-")) {
+    return id;
+  }
+  if (meta.model_provider === "anthropic" && id.startsWith("msg_")) {
     return id;
   }
   return undefined;

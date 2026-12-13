@@ -2,20 +2,20 @@
  * LLM Provider Resolution
  *
  * Resolves LLM_PROVIDER env var to provider-specific configuration.
- * Supports openrouter, openai, vllm, ollama, lmstudio, and custom providers.
+ * Supports openrouter, anthropic, openai, vllm, ollama, lmstudio, and custom
+ * providers.
  *
  * Backward compatible: defaults to openrouter when LLM_PROVIDER is unset,
  * so existing OPENROUTER_* env vars work without changes.
  *
  * Agent-side source of truth for the provider list, env-var prefixes, and
- * preset metadata. A parallel copy lives in
- * `packages/chatroom-db/src/runtime-config-schema.ts` for siad-Go
- * validation and the web NATS responder (AGI-264) — keep both in sync
- * until codegen consolidation lands.
+ * preset metadata. A host that validates provider names keeps its own copy
+ * of this list; keep both in sync.
  */
 
 export const LLM_PROVIDERS = [
   "openrouter",
+  "anthropic",
   "openai",
   "vllm",
   "ollama",
@@ -26,6 +26,7 @@ export type LLMProvider = (typeof LLM_PROVIDERS)[number];
 
 export const PROVIDER_ENV_PREFIXES: Record<LLMProvider, string> = {
   openrouter: "OPENROUTER",
+  anthropic: "ANTHROPIC",
   openai: "OPENAI",
   vllm: "VLLM",
   ollama: "OLLAMA",
@@ -49,6 +50,12 @@ const PROVIDER_PRESETS: Record<LLMProvider, ProviderPreset> = {
   openrouter: {
     defaultBaseUrl: "https://openrouter.ai/api/v1",
     defaultModel: "openai/gpt-4o-mini",
+    requiresKey: true,
+  },
+  anthropic: {
+    // The SDK appends /v1 itself, so the base has no version path.
+    defaultBaseUrl: "https://api.anthropic.com",
+    defaultModel: "claude-sonnet-5-5",
     requiresKey: true,
   },
   openai: {

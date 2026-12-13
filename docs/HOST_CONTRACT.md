@@ -31,7 +31,7 @@ process; there is no out-of-band fetch.
 
 | Variable | Purpose | Required |
 |---|---|---|
-| `LLM_PROVIDER` | One of `openrouter`, `openai`, `vllm`, `ollama`, `lmstudio`, `custom`. Defaults to `openrouter` when unset. | No |
+| `LLM_PROVIDER` | One of `openrouter`, `anthropic`, `openai`, `vllm`, `ollama`, `lmstudio`, `custom`. Defaults to `openrouter` when unset. | No |
 | `{PREFIX}_API_KEY` | API key for the chosen provider (e.g. `OPENROUTER_API_KEY`). | Yes (except for keyless local providers like `ollama`) |
 | `{PREFIX}_BASE_URL` | Override the provider's default base URL. | No |
 | `{PREFIX}_MODEL` | Default model when no role-specific model is set. | No |
@@ -42,6 +42,44 @@ process; there is no out-of-band fetch.
 
 `{PREFIX}` matches the provider name uppercased: `OPENROUTER_`, `OPENAI_`,
 `VLLM_`, etc.
+
+With `LLM_PROVIDER=anthropic` every model the agent builds is a native
+Anthropic Messages API client, not an OpenAI-compatible one:
+
+| Variable | Purpose | Required |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | The API key. The Anthropic SDK sends it as `Authorization: Bearer <key>`; no `x-api-key` header is sent, so a gateway in front of the API sees the Bearer header. | Yes |
+| `ANTHROPIC_BASE_URL` | The API root, without `/v1` (the SDK appends `/v1/messages`). Defaults to `https://api.anthropic.com`. | No |
+| `ANTHROPIC_WORKSPACE_ID` | Sent as the `anthropic-workspace-id` header on every request, for a key that is not scoped to one workspace. Trimmed; blank means not sent. Read for this provider only. | No |
+
+Every Anthropic model is asked for at most 16,384 output tokens. Image
+generation needs OpenRouter, so the `image-generation` seed offers no tools
+on this provider; reading images and scanned PDFs still works.
+
+#### Why a run stopped: `cap_exhausted`
+
+When the provider refuses a call because the key cannot spend, the agent
+streams a `cap_exhausted` custom event (`streamMode: "custom"`) before the
+error ends the run, so a host can tell the person why:
+
+```json
+{ "type": "cap_exhausted",
+  "data": { "reason": "anthropic_credit", "message": "<provider message>",
+            "model": "claude-sonnet-5-5", "timestamp": 1765584000000 } }
+```
+
+| `reason` | Provider | Meaning |
+|---|---|---|
+| `key_limit` (or the router's own `*_limit`, e.g. `daily_limit`) | `openrouter` | HTTP 429 whose error metadata names a limit: the key's spend cap is reached. |
+| `anthropic_credit` | `anthropic` | The organization's credit balance is too low (HTTP 400 or 402). |
+| `anthropic_spend_limit` | `anthropic` | A spend limit set on the organization or workspace is reached. |
+| `anthropic_key_invalid` | `anthropic` | HTTP 401 `authentication_error` or 403 `permission_error`: the key is wrong, revoked, or not allowed this call. |
+| `anthropic_workspace` | `anthropic` | The key needs `ANTHROPIC_WORKSPACE_ID`, or the one given is malformed or unknown. |
+| `anthropic_key_missing` | `anthropic` | HTTP 404 with no Anthropic error body: the base URL answered without reaching the API, e.g. a gateway holding no key. |
+
+A rate limit (429) or an overload (529) is not one of these: the agent
+retries it with backoff. A new reason may be added; a host that does not know
+one should still say the run stopped.
 
 ### 1.2 Identity
 
@@ -243,7 +281,7 @@ Content-Type: application/json
   "agentId":     "<from SIA_AGENT_ID>",
   "workspaceId": "<from SIA_WORKSPACE_ID>",
   "timestamp":   "<ISO-8601 UTC>",
-  "provider":    "openrouter" | "openai" | "...",
+  "provider":    "openrouter" | "anthropic" | "openai" | "...",
   "model":       "<resolved model name>",
   "inputTokens":  <int>,
   "outputTokens": <int>,
@@ -296,7 +334,10 @@ both.
   `inputTokens` as the provider reports it, so a host pricing them at their
   own rate carves them out of the prompt count rather than adding them.
 - `providerMetadata` — provider-specific extras (OpenRouter generation
-  ID, resolved model, etc.). The host may persist or discard.
+  ID, resolved model, etc.). The host may persist or discard. On
+  `anthropic` the `generationId` is the Messages API's `msg_…` id, which no
+  OpenRouter lookup knows. Its `inputTokens` has the same meaning as
+  OpenRouter's: input plus cache reads plus cache writes.
 - `kind` — sent only on a cost report from a component, never on a token
   event. A short lowercase name for what was bought (`image` from the
   `image-generation` seed); it matches `^[a-z0-9][a-z0-9._-]{0,63}$`.

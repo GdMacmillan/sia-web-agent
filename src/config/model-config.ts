@@ -17,6 +17,7 @@
  * Provider selection (LLM_PROVIDER env var):
  * - openrouter (default): Uses OPENROUTER_* env vars
  * - openai: Uses OPENAI_* env vars
+ * - anthropic: Uses ANTHROPIC_* env vars (native Messages API)
  * - vllm / ollama / lmstudio: Local providers, no API key required
  * - custom: Uses LLM_* env vars
  *
@@ -172,24 +173,47 @@ interface ResolvedEndpoint {
 }
 
 /**
- * Provider-aware chat-model factory.
- *
- * `LLM_PROVIDER === "openrouter"` → `ChatOpenRouter` (talks directly to OR via
- *   fetch — does not auto-route codex models through OpenAI's Responses API,
- *   which is why we need it for AGI-235's cost capture).
- *
- * Any other provider → `ChatOpenAI` against the resolved baseURL. Unchanged.
+ * Output cap for every Anthropic model the agent builds. `ChatAnthropic`
+ * picks a default by model id and falls back to 4096 for an id it does not
+ * know, which is too small for a long answer or a large file write.
  */
-async function instantiateChatModel(
+export const ANTHROPIC_MAX_OUTPUT_TOKENS = 16384;
+
+/**
+ * Provider-aware chat-model factory: the one place a chat model is built.
+ *
+ * - `openrouter` → `ChatOpenRouter`, which talks to OpenRouter directly and
+ *   never routes a model through OpenAI's Responses API, so every completion
+ *   reports OpenRouter's own usage and generation id.
+ * - `anthropic` → `ChatAnthropic` on the native Messages API. The SDK sends
+ *   the key as `Authorization: Bearer`. `ANTHROPIC_WORKSPACE_ID`, when set,
+ *   is sent as `anthropic-workspace-id`.
+ * - Any other provider → `ChatOpenAI` against the resolved base URL.
+ */
+export async function createModelForEndpoint(
   endpoint: ResolvedEndpoint,
 ): Promise<BaseChatModel> {
-  const provider = getConfig().llm.provider;
-  if (provider === "openrouter") {
+  const llm = getConfig().llm;
+  if (llm.provider === "openrouter") {
     const { ChatOpenRouter } = await import("@langchain/openrouter");
     return new ChatOpenRouter({
       apiKey: endpoint.apiKey,
       model: endpoint.model,
       baseURL: endpoint.baseUrl,
+    }) as unknown as BaseChatModel;
+  }
+  if (llm.provider === "anthropic") {
+    const { ChatAnthropic } = await import("@langchain/anthropic");
+    return new ChatAnthropic({
+      apiKey: endpoint.apiKey,
+      model: endpoint.model,
+      anthropicApiUrl: endpoint.baseUrl,
+      maxTokens: ANTHROPIC_MAX_OUTPUT_TOKENS,
+      ...(llm.anthropicWorkspaceId && {
+        clientOptions: {
+          defaultHeaders: { "anthropic-workspace-id": llm.anthropicWorkspaceId },
+        },
+      }),
     }) as unknown as BaseChatModel;
   }
   const { ChatOpenAI } = await import("@langchain/openai");
@@ -203,9 +227,10 @@ async function instantiateChatModel(
 /**
  * Create a chat-model instance configured for the active LLM provider.
  *
- * Returns a `BaseChatModel` so callers don't depend on the concrete class.
- * Under `LLM_PROVIDER=openrouter` this is a `ChatOpenRouter`; otherwise a
- * `ChatOpenAI`. Both implement the same Runnable surface used by the agent.
+ * Returns a `BaseChatModel` so callers don't depend on the concrete class:
+ * a `ChatOpenRouter`, a `ChatAnthropic` or a `ChatOpenAI` depending on
+ * `LLM_PROVIDER` (see `createModelForEndpoint`). All implement the same
+ * Runnable surface used by the agent.
  *
  * @param modelName - Model identifier override
  * @param apiKey - API key override
@@ -228,7 +253,7 @@ export async function createChatModel(
     );
   }
 
-  return instantiateChatModel({ model, apiKey: key, baseUrl: url });
+  return createModelForEndpoint({ model, apiKey: key, baseUrl: url });
 }
 
 /**

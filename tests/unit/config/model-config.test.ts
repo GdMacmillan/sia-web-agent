@@ -8,8 +8,14 @@
  * regress codex models back through OpenAI's Responses API.
  */
 
+import { jest } from "@jest/globals";
 import { resetConfig } from "../../../src/config/loader.js";
-import { createChatModel } from "../../../src/config/model-config.js";
+import {
+  ANTHROPIC_MAX_OUTPUT_TOKENS,
+  createChatModel,
+  createMemoryModel,
+  createPlanModel,
+} from "../../../src/config/model-config.js";
 
 const originalEnv = process.env;
 
@@ -23,6 +29,17 @@ beforeEach(() => {
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_MODEL;
   delete process.env.OPENAI_BASE_URL;
+  for (const name of [
+    "API_KEY",
+    "MODEL",
+    "BASE_URL",
+    "SMALL_FAST_MODEL",
+    "MIDTIER_MODEL",
+    "HEAVY_THINKING_MODEL",
+    "WORKSPACE_ID",
+  ]) {
+    delete process.env[`ANTHROPIC_${name}`];
+  }
 });
 
 afterAll(() => {
@@ -49,5 +66,93 @@ describe("createChatModel provider switch", () => {
 
     const model = await createChatModel();
     expect(model.constructor.name).toBe("ChatOpenAI");
+  });
+});
+
+describe("createChatModel with LLM_PROVIDER=anthropic", () => {
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  function useAnthropic(extra: Record<string, string> = {}) {
+    process.env.LLM_PROVIDER = "anthropic";
+    process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+    process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:9";
+    process.env.ANTHROPIC_SMALL_FAST_MODEL = "claude-haiku-5-5";
+    process.env.ANTHROPIC_HEAVY_THINKING_MODEL = "claude-opus-5-5";
+    Object.assign(process.env, extra);
+    resetConfig();
+  }
+
+  /** Answer every request with one canned message, and keep what was sent. */
+  function captureFetch() {
+    const sent: Array<{ url: string; headers: Headers; body: any }> = [];
+    globalThis.fetch = jest.fn(async (input: any, init?: any) => {
+      const request = new Request(input, init);
+      sent.push({
+        url: request.url,
+        headers: request.headers,
+        body: JSON.parse(await request.text()),
+      });
+      return new Response(
+        JSON.stringify({
+          id: "msg_wire",
+          type: "message",
+          role: "assistant",
+          model: "claude-haiku-5-5",
+          content: [{ type: "text", text: "hi" }],
+          stop_reason: "end_turn",
+          stop_sequence: null,
+          usage: { input_tokens: 3, output_tokens: 1 },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+    return sent;
+  }
+
+  it("builds a ChatAnthropic with the output cap for every tier", async () => {
+    useAnthropic();
+    const memory = (await createMemoryModel()) as any;
+    const plan = (await createPlanModel()) as any;
+
+    expect(memory.getName()).toBe("ChatAnthropic");
+    expect(memory.model).toBe("claude-haiku-5-5");
+    expect(memory.maxTokens).toBe(ANTHROPIC_MAX_OUTPUT_TOKENS);
+    expect(plan.getName()).toBe("ChatAnthropic");
+    expect(plan.model).toBe("claude-opus-5-5");
+    expect(plan.maxTokens).toBe(ANTHROPIC_MAX_OUTPUT_TOKENS);
+  });
+
+  it("sends the key as a Bearer token to the configured base URL", async () => {
+    useAnthropic();
+    const sent = captureFetch();
+    const model = await createMemoryModel();
+
+    const reply = await model.invoke("hello");
+
+    expect(reply.text).toBe("hi");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].url).toBe("http://127.0.0.1:9/v1/messages");
+    expect(sent[0].headers.get("authorization")).toBe("Bearer sk-ant-test");
+    expect(sent[0].headers.get("x-api-key")).toBeNull();
+    expect(sent[0].headers.get("anthropic-workspace-id")).toBeNull();
+    expect(sent[0].body).toMatchObject({
+      model: "claude-haiku-5-5",
+      max_tokens: ANTHROPIC_MAX_OUTPUT_TOKENS,
+    });
+  });
+
+  it("names the workspace when ANTHROPIC_WORKSPACE_ID is set", async () => {
+    useAnthropic({ ANTHROPIC_WORKSPACE_ID: "wrkspc_01abc" });
+    const sent = captureFetch();
+    const model = await createMemoryModel();
+
+    await model.invoke("hello");
+
+    expect(sent[0].headers.get("anthropic-workspace-id")).toBe("wrkspc_01abc");
+    expect(sent[0].headers.get("authorization")).toBe("Bearer sk-ant-test");
   });
 });

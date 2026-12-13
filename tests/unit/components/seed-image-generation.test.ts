@@ -206,6 +206,12 @@ describe("seed image-generation component", () => {
       expect(load()).toEqual([]);
     });
 
+    it("returns no tools when the provider is Anthropic, even with an OpenRouter key", () => {
+      process.env.LLM_PROVIDER = "anthropic";
+      expect(process.env.OPENROUTER_API_KEY).toBeTruthy();
+      expect(load()).toEqual([]);
+    });
+
     it("returns no tools without a key", () => {
       delete process.env.OPENROUTER_API_KEY;
       expect(load()).toEqual([]);

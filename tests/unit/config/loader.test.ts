@@ -28,6 +28,13 @@ beforeEach(() => {
   delete process.env.OPENROUTER_BASE_URL;
   delete process.env.OPENROUTER_SMALL_FAST_MODEL;
   delete process.env.OPENROUTER_MIDTIER_MODEL;
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_MODEL;
+  delete process.env.ANTHROPIC_BASE_URL;
+  delete process.env.ANTHROPIC_SMALL_FAST_MODEL;
+  delete process.env.ANTHROPIC_MIDTIER_MODEL;
+  delete process.env.ANTHROPIC_HEAVY_THINKING_MODEL;
+  delete process.env.ANTHROPIC_WORKSPACE_ID;
   delete process.env.OPENROUTER_HEAVY_THINKING_MODEL;
   delete process.env.OPENROUTER_PLANNER_MODEL;
   delete process.env.OPENROUTER_PLANNER_API_KEY;
@@ -153,6 +160,46 @@ describe("loadConfig", () => {
       expect(config.llm.baseUrl).toBe("https://api.openai.com/v1");
       expect(config.llm.model).toBe("gpt-4o-mini");
       expect(config.llm.apiKey).toBe("sk-openai-key");
+    });
+
+    it("resolves anthropic provider", () => {
+      process.env.LLM_PROVIDER = "anthropic";
+      process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+      process.env.ANTHROPIC_SMALL_FAST_MODEL = "claude-haiku-5-5";
+      process.env.ANTHROPIC_HEAVY_THINKING_MODEL = "claude-opus-5-5";
+
+      const config = loadConfig();
+
+      expect(config.llm.provider).toBe("anthropic");
+      expect(config.llm.envPrefix).toBe("ANTHROPIC");
+      expect(config.llm.baseUrl).toBe("https://api.anthropic.com");
+      expect(config.llm.model).toBe("claude-sonnet-5-5");
+      expect(config.llm.apiKey).toBe("sk-ant-test");
+      expect(config.llm.tiers).toEqual({
+        smallFast: "claude-haiku-5-5",
+        midtier: "claude-sonnet-5-5",
+        heavyThinking: "claude-opus-5-5",
+      });
+      expect(config.llm.anthropicWorkspaceId).toBeUndefined();
+    });
+
+    it("reads ANTHROPIC_WORKSPACE_ID, trimmed, for the anthropic provider", () => {
+      process.env.LLM_PROVIDER = "anthropic";
+      process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+      process.env.ANTHROPIC_WORKSPACE_ID = "  wrkspc_01abc \n";
+
+      expect(loadConfig().llm.anthropicWorkspaceId).toBe("wrkspc_01abc");
+    });
+
+    it("ignores a blank ANTHROPIC_WORKSPACE_ID, and any under another provider", () => {
+      process.env.LLM_PROVIDER = "anthropic";
+      process.env.ANTHROPIC_WORKSPACE_ID = "   ";
+      expect(loadConfig().llm).not.toHaveProperty("anthropicWorkspaceId");
+
+      resetConfig();
+      process.env.LLM_PROVIDER = "openrouter";
+      process.env.ANTHROPIC_WORKSPACE_ID = "wrkspc_01abc";
+      expect(loadConfig().llm).not.toHaveProperty("anthropicWorkspaceId");
     });
 
     it("resolves vllm provider", () => {

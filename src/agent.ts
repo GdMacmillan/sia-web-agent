@@ -70,7 +70,11 @@ import { AnnotationRoot } from "@langchain/langgraph";
 import { getSystemPrompt } from "./system-prompts.js";
 import type { SystemContextOptions } from "./utils/system-context.js";
 import { defaultBackendFactory } from "./backend-config.js";
-import { getConfig, resolveModelEndpoint } from "./config/index.js";
+import {
+  createModelForEndpoint,
+  getConfig,
+  resolveModelEndpoint,
+} from "./config/index.js";
 
 /**
  * Configuration parameters for creating a Deep Agent
@@ -379,34 +383,21 @@ export async function createDeepAgent<
   // Create a small/fast model for summarization — it's a lightweight compression
   // task that doesn't need the main agent's reasoning capabilities.
   const llmConfig = getConfig().llm;
-  const smallFastEndpoint = resolveModelEndpoint(llmConfig, "memory");
-  let summarizationModel: BaseLanguageModel;
-  if (llmConfig.provider === "openrouter") {
-    const { ChatOpenRouter } = await import("@langchain/openrouter");
-    summarizationModel = new ChatOpenRouter({
-      apiKey: smallFastEndpoint.apiKey,
-      model: smallFastEndpoint.model,
-      baseURL: smallFastEndpoint.baseUrl,
-    }) as unknown as BaseLanguageModel;
-  } else {
-    const { ChatOpenAI } = await import("@langchain/openai");
-    summarizationModel = new ChatOpenAI({
-      apiKey: smallFastEndpoint.apiKey,
-      model: smallFastEndpoint.model,
-      configuration: { baseURL: smallFastEndpoint.baseUrl },
-    });
-  }
+  const summarizationModel = (await createModelForEndpoint(
+    resolveModelEndpoint(llmConfig, "memory"),
+  )) as unknown as BaseLanguageModel;
 
-  // Surface OR's 429 + key_limit as a `cap_exhausted` SSE event so the web
-  // UI can render the global banner. Re-throws the original error so retry /
-  // abort paths still see it.
+  // Surface a provider's "this key can't spend" errors (an OpenRouter key or
+  // spend limit, an Anthropic key out of credit, invalid or missing) as a
+  // `cap_exhausted` event so the host can say why the run stopped. Re-throws
+  // the original error so retry / abort paths still see it.
   const capExhaustionMiddleware = createCapExhaustionMiddleware();
 
   // Create auto-continue middleware (shared between main agent and sub-agents)
   // Retries transient LLM errors with exponential backoff before cost tracking sees them
   const autoContinueMiddleware = createAutoContinueMiddleware();
 
-  // Emit raw token-usage events to siad for host-side cost computation (AGI-268)
+  // Emit raw token-usage events to the host, which computes the cost
   const usageEventsMiddleware = createUsageEventsMiddleware();
 
   // Opt-in QuickJS `eval` code interpreter (parallel subagent fan-out +
@@ -431,7 +422,7 @@ export async function createDeepAgent<
     autoContinueMiddleware,
     // Detect OR cap exhaustion (429+key_limit) and dispatch cap_exhausted
     capExhaustionMiddleware,
-    // Emit raw token-usage events to siad for host-side cost computation (AGI-268)
+    // Emit raw token-usage events to the host, which computes the cost
     usageEventsMiddleware,
     // Provides todo list management capabilities for tracking tasks
     todoListMiddleware(),
@@ -564,9 +555,13 @@ export async function createDeepAgent<
   //
   // LangChain's `anthropicPromptCachingMiddleware` acts only on a native
   // `ChatAnthropic` model (it is skipped for any other model, via
-  // unsupportedModelBehavior: "ignore"). Anthropic models reached through
-  // OpenRouter get their breakpoint from `systemPromptCacheMiddleware`
-  // instead, which marks the system prompt's content block. The host context
+  // unsupportedModelBehavior: "ignore"); its one request-level breakpoint
+  // lands on the last block, the per-call date message, so on its own it
+  // would write the cache every call and never read it. The breakpoints that
+  // pay off come from `systemPromptCacheMiddleware`, innermost here so it sees
+  // every message: it marks the system prompt's content block for any Claude
+  // model, and for a native `ChatAnthropic` model also the last stored
+  // message before the per-call situation and date messages. The host context
   // middleware keeps that system prompt byte-stable by sending the date and
   // in-history context as messages. Both sit after every middleware that
   // edits the system prompt; custom entries insert before the tail. The

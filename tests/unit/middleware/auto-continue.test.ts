@@ -14,6 +14,7 @@ import {
   createAutoContinueMiddleware,
   type AutoContinueConfig,
 } from "../../../src/middleware/auto-continue.js";
+import { anthropicError } from "../helpers/anthropic-errors.js";
 
 describe("Auto-Continue Middleware", () => {
   // ─── isRetryableError ───────────────────────────────────────
@@ -94,6 +95,33 @@ describe("Auto-Continue Middleware", () => {
       });
       const error = new Error("Request failed", { cause });
       expect(isRetryableError(error)).toBe(true);
+    });
+
+    it("returns true for Anthropic's 529 overloaded", () => {
+      expect(
+        isRetryableError(anthropicError(529, "overloaded_error", "Overloaded")),
+      ).toBe(true);
+    });
+
+    it("returns true for an Anthropic rate limit", () => {
+      expect(
+        isRetryableError(
+          anthropicError(429, "rate_limit_error", "Too many requests"),
+        ),
+      ).toBe(true);
+    });
+
+    it("returns false for Anthropic's monthly spend cap, a 429 no wait clears", () => {
+      expect(
+        isRetryableError(
+          anthropicError(
+            429,
+            "rate_limit_error",
+            "Monthly spend limit reached.",
+            "enforced_spend_limit_reached",
+          ),
+        ),
+      ).toBe(false);
     });
 
     it("returns false for status 400", () => {
@@ -340,6 +368,25 @@ describe("Auto-Continue Middleware", () => {
       const wrapModelCall = middleware.wrapModelCall!;
       await expect(wrapModelCall({} as any, handler as any)).rejects.toThrow(
         "Bad Request",
+      );
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(delayFn).not.toHaveBeenCalled();
+    });
+
+    it("does NOT retry Anthropic's spend cap - throws immediately", async () => {
+      const middleware = createAutoContinueMiddleware({ delayFn });
+      const spendCap = anthropicError(
+        429,
+        "rate_limit_error",
+        "Monthly spend limit reached.",
+        "enforced_spend_limit_reached",
+      );
+      const handler = jest.fn<() => Promise<any>>().mockRejectedValue(spendCap);
+
+      const wrapModelCall = middleware.wrapModelCall!;
+      await expect(wrapModelCall({} as any, handler as any)).rejects.toBe(
+        spendCap,
       );
 
       expect(handler).toHaveBeenCalledTimes(1);

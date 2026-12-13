@@ -74,8 +74,8 @@ the source of truth; the order matters.
 
 | # | Middleware | What it does |
 |---|---|---|
-| 1 | `autoContinueMiddleware` | Retries transient LLM errors with exponential backoff before anything else sees them. |
-| 2 | `capExhaustionMiddleware` | Detects OpenRouter `429 + key_limit` responses and dispatches a `cap_exhausted` event so a host UI can surface it. Re-throws so retry / abort paths still see the original error. |
+| 1 | `autoContinueMiddleware` | Retries transient LLM errors (429, 5xx, Anthropic's 529 overload) with exponential backoff before anything else sees them. A key that cannot spend is not retried. |
+| 2 | `capExhaustionMiddleware` | Detects a key that cannot spend (OpenRouter `429 + key_limit`; on a native Anthropic model, no credit, a spend limit, a bad key, a missing workspace or no key) and dispatches a `cap_exhausted` event so a host UI can surface it ([reasons](./HOST_CONTRACT.md#why-a-run-stopped-cap_exhausted)). Re-throws so retry / abort paths still see the original error. |
 | 3 | `usageEventsMiddleware` | Posts raw token usage to the host's `SIAD_EVENTS_URL` after every LLM call. No-ops when env unset. See [`HOST_CONTRACT.md`](./HOST_CONTRACT.md). |
 | 4 | `todoListMiddleware()` | LangChain built-in. Provides `write_todos` / `update_todo_status` tools for structured task tracking. |
 | 5 | `createFilesystemMiddleware` | Provides `ls` / `read_file` / `write_file` / `edit_file` / `glob` / `grep` tools backed by the configured `BackendProtocol`. |
@@ -87,10 +87,10 @@ the source of truth; the order matters.
 | 9 | `summarizationMiddleware` | LangChain built-in. Compresses conversation history when token usage approaches a configured threshold. |
 | 10 | `createPatchToolCallsMiddleware` | Repairs dangling / inconsistent tool calls across model providers. End of the **core** segment. |
 | — | Caller-supplied **novel** custom middleware | Anything passed via `params.middleware` whose `.name` doesn't match a core/tail entry inserts **here**, between core and tail. |
-| 11 | `anthropicPromptCachingMiddleware` | LangChain built-in. Prompt caching for a native `ChatAnthropic` model only; `unsupportedModelBehavior: "ignore"` skips every other model. First of the **tail** segment. |
+| 11 | `anthropicPromptCachingMiddleware` | LangChain built-in. Prompt caching for a native `ChatAnthropic` model only (`LLM_PROVIDER=anthropic`); `unsupportedModelBehavior: "ignore"` skips every other model. Its breakpoint is request-level, so it lands on the last block, the per-call date; 11c places the breakpoints that are read back. First of the **tail** segment. |
 | 11a | `createFileViewMiddleware` | Request-only. When `read_file` named an image or a scanned PDF in the current turn, re-reads the file and inserts one user-role message right after that group of tool results, carrying the file for the model to look at, or the reason it could not be shown. Never writes state. Outermost of the request-only context middleware, so it sees the conversation before anything is appended to it. See [Files the model looks at](#files-the-model-looks-at). |
 | 11b | `createHostContextMiddleware` | Request-only. Appends today's date (local time, recomputed per model call) as the last message, and re-sends any system-role message found inside the history as a tagged context message in the same position. Never writes state. See [System prompt stability](#system-prompt-stability). |
-| 11c | `createSystemPromptCacheMiddleware` | For an Anthropic model reached through an OpenAI-compatible gateway (`anthropic/` prefix or `claude` in the id), marks the system prompt's text block with `cache_control: { type: "ephemeral" }`. Every other model's request is unchanged. Innermost of every middleware that touches the system prompt. |
+| 11c | `createSystemPromptCacheMiddleware` | For an Anthropic model, native `ChatAnthropic` or through an OpenAI-compatible gateway (`anthropic/` prefix or `claude` in the id), marks the system prompt's text block with `cache_control: { type: "ephemeral" }`. On `ChatAnthropic` it also marks the last stored message, before the per-call date and situation messages, so each call reads the conversation so far from cache (11's request-level breakpoint sits on the date message; 3 of the 4 breakpoints are used). Every other model's request is unchanged. Innermost of every middleware that touches the system prompt or the messages. |
 | 12 | `createKnowledgeFormationMiddleware` | After a run completes, extracts what that run is worth remembering (technical learnings and durable facts from conversation) and stores each one in graph memory unless it is already there; also evaluates the outcome (via `outcome-critic.ts`). Fire-and-forget, never blocks the reply. See [Automatic learnings](GRAPH_MEMORY.md#automatic-learnings). |
 | 13 | `humanInTheLoopMiddleware` *(if `interruptOn` provided)* | LangChain built-in. Pauses for human approval on configured tools. |
 
@@ -357,7 +357,7 @@ file is bound late.
    through the same backend, path checks included, and inserts one
    user-role message right after that group of tool results: a tagged
    `file` context line per file, then an `image_url` data URL or a PDF
-   `file` part. The request carries the file; the stored conversation does
+   part (`file` on OpenRouter, a native `document` block on Anthropic). The request carries the file; the stored conversation does
    not.
 3. In a later turn the marker is all that remains. It says so, and the
    model reads the file again if it needs to see it.
@@ -372,16 +372,19 @@ a different model behaves correctly:
 
 - **Images** are attached unless the model's profile says it does not
   accept them. When the profile says nothing, the image is tried once.
-- **Scanned PDFs** are attached only on an OpenRouter chat model, and not
-  when its profile says it does not accept PDFs. The request then asks
-  for OpenRouter's `native` PDF handling (`plugins: [{ id: "file-parser",
-  pdf: { engine: "native" } }]`), so the pages are billed as input tokens
-  and no paid text-recognition step can run. A model that accepts the
+- **Scanned PDFs** are attached only on an OpenRouter or a native
+  Anthropic chat model, and not when its profile says it does not accept
+  PDFs. On OpenRouter the request asks for its `native` PDF handling
+  (`plugins: [{ id: "file-parser", pdf: { engine: "native" } }]`), so the
+  pages are billed as input tokens and no paid text-recognition step can
+  run. Anthropic reads a `document` block itself, with no separate parser. A model that accepts the
   request but cannot read PDFs ignores the file silently, which is why the
   attached line asks the model to say so when it cannot see the pages.
 - **A refusal**: when the provider rejects a request that had a file
   attached (HTTP 400, 404, 413, 415 or 422), the request is sent once more
   without the files, each replaced by a line saying it could not be shown.
+  An Anthropic account error (no credit, a bad key, a spend limit) is not a
+  refusal of the file and is re-thrown instead.
   If that succeeds and the profile had not listed the capability, that
   kind of file is not attempted again for that model in this process.
 

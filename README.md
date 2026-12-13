@@ -25,7 +25,8 @@ yarn test
 
 ```bash
 cp .env.example .env
-# Edit .env: set OPENROUTER_API_KEY and at least the model tiers you want.
+# Edit .env: set OPENROUTER_API_KEY and at least the model tiers you want
+# (or LLM_PROVIDER=anthropic and ANTHROPIC_API_KEY).
 
 yarn dev        # tsx watch src/index.ts
 # — or —
