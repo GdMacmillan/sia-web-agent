@@ -89,7 +89,7 @@ describe("buildSystemContext", () => {
     });
 
     expect(context).toMatch(
-      /\nOS Version: .+\nNode: node-3f2c\nSandbox: partial \(landlock\+seccomp\)\nAgent source version: 0\.13\.0 \(as staged by the host\)\nAttached files \(read-only\): \/var\/host\/inbox\nGranted folder "projects" \(writable\): \/var\/host\/projects\nGranted folder "notes" \(read-only\): \/home\/me\/notes\nTemp directory \(writable\): \/var\/host\/tmp\nModel provider: openrouter\n<\/env>$/,
+      /\nOS Version: .+\nNode: node-3f2c\nSandbox: partial \(landlock\+seccomp\)\nAgent source version: 0\.13\.0 \(as staged by the host\)\nAttached files \(read-only\): \/var\/host\/inbox\nGranted folder "projects" \(writable\): \/var\/host\/projects\nGranted folder "notes" \(read-only\): \/home\/me\/notes\nSIA_GRANTED_DIRS holds these folders as JSON, not as a path: use the paths listed above\.\nTemp directory \(writable\): \/var\/host\/tmp\nModel provider: openrouter\n<\/env>$/,
     );
   });
 
@@ -106,6 +106,7 @@ describe("buildSystemContext", () => {
     expect(context).not.toContain("Agent source version:");
     expect(context).not.toContain("Attached files");
     expect(context).not.toContain("Granted folder");
+    expect(context).not.toContain("SIA_GRANTED_DIRS");
     expect(context).not.toContain("Temp directory");
     expect(context).not.toContain("Model provider:");
 
