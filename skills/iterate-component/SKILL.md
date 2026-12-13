@@ -11,7 +11,8 @@ metadata:
 
 You are producing the next version of one of your components: a copy of the current version with
 one change that answers a stated need, proven by its contract, described so a person can decide
-whether to activate it. When the need is for a tool you do not have, the "next version" is the
+whether to activate it. That person is your keeper: the one who accepts or rejects a candidate
+version of one of your components. When the need is for a tool you do not have, the "next version" is the
 first one: a brand-new component whose `0.1.0` starts from a stub that already passes its contract.
 Either way the version you write is **described now and runs only after the host activates it and
 you restart**. A passing contract ran the candidate inside this agent's own process, beside the

@@ -1,135 +1,70 @@
-# Skills System
+# Skills
 
-This directory contains agent skills following Anthropic's skills pattern with progressive disclosure.
+A skill is a workflow or body of know-how the agent loads when a task calls for it. Only a short
+description of each skill is always in context; the full text is read on demand, so the library
+can grow without growing every request.
 
-## What are Skills?
+## Layout
 
-Skills are structured workflows and standard operating procedures (SOPs) that agents can access when needed. Each skill:
-
-- Has a YAML front matter with `name` and `description`
-- Contains markdown-formatted instructions
-- Can include supporting files (scripts, configs, reference docs)
-
-## How Skills Work
-
-**Progressive Disclosure Pattern**:
-
-1. YAML front matter (name + description) is loaded into the agent's system prompt
-2. Agent sees what skills are available and when to use them
-3. When a skill is relevant, agent reads the full SKILL.md file using `read_file`
-4. Agent follows the workflow described in the skill
-
-This keeps system prompts lean while making detailed workflows accessible on-demand.
-
-## Directory Structure
+One directory per skill, one level deep. The directory name is the skill's name.
 
 ```
 skills/
-├── README.md                                # This file
-├── global/                                  # Skills available to all agents
-│   ├── rapids-research/
-│   │   └── SKILL.md                        # RAPIDS research methodology
-│   ├── prompt-engineering/
-│   │   └── SKILL.md                        # Prompt engineering best practices
-│   └── task-delegation/
-│       └── SKILL.md                        # Guidelines for task delegation
-└── self-improvement/                        # Self-improvement focused skills
-    ├── system-prompt-review/
-    │   └── SKILL.md                        # Autonomous prompt review workflow
-    ├── evaluation-analysis/
-    │   └── SKILL.md                        # (Future) Analyze evaluation results
-    └── agent-testing/
-        └── SKILL.md                        # (Future) Test agent changes
+├── README.md                 # this file (not a skill)
+├── <name>/
+│   ├── SKILL.md              # required: frontmatter + instructions
+│   └── …                     # optional supporting files
 ```
 
-## Creating a New Skill
+Supporting files sit beside `SKILL.md`, for example `image/kit.ts` (a toolkit the agent imports
+in `execute_code`), `solid/references/*.md` (reference notes the skill points to) and
+`code-execution/examples/*.ts`. They may be `.md`, `.ts`, `.js` or `.json`.
 
-1. **Create a directory** in the appropriate category (`global/` or `self-improvement/`)
-2. **Write a SKILL.md file** with this structure:
+## SKILL.md
 
 ```markdown
 ---
-name: skill-name
-description: Brief description of what this skill does
+name: <name> # must equal the directory name
+description: | # required: what the skill is for and when to load it
+  One or two sentences an agent can match a task against.
 ---
 
-# Skill Title
+# Title
 
-## When to Use This Skill
-
-- Scenario 1
-- Scenario 2
-
-## Workflow
-
-### Step 1: First Action
-
-[Instructions...]
-
-### Step 2: Second Action
-
-[Instructions...]
-
-## Best Practices
-
-- Practice 1
-- Practice 2
-
-## Examples
-
-[Concrete demonstrations]
+Principles, examples and the workflow, in that spirit: guidance over rigid steps.
 ```
 
-3. **Optional**: Add supporting files (Python scripts, config files, reference docs)
+`name` and `description` are the only fields the loader uses. Plain, quoted and block-scalar
+(`|`, `>`) values all work. Other fields (`license`, `metadata`) are kept for people.
 
-## Skill Categories
+## How the agent uses them
 
-### Global Skills
+1. At startup the loader (`src/utils/skills-loader.ts`) reads each `skills/<name>/SKILL.md`
+   frontmatter.
+2. The list of names and descriptions reaches the model as a context message at the head of each
+   request (`src/middleware/skills.ts`), tagged `<host-context source="host" kind="skills">`.
+3. When a task matches, the agent calls `load_skill` with the name and gets the full `SKILL.md`.
+   The body says which version and directory it came from, so the agent can read the skill's
+   supporting files there.
 
-Universal skills applicable across all agent types and tasks:
+The list is read once per process, so a new or changed skill is picked up on the next restart.
 
-- Research workflows
-- Prompt engineering
-- Task delegation patterns
+## Skills are components
 
-### Self-Improvement Skills
+Each skill is also a component, `skill-<name>`. The files in this directory are its seed. A host
+may serve a newer version of a skill from the directory where it keeps component versions, and
+that version is checked against a built-in content contract (frontmatter, file types, size
+budgets) before it is served. See `docs/COMPONENTS.md` §10.
 
-Skills focused on autonomous agent self-improvement:
+So the agent never edits this directory to change itself. A new or changed skill is a component
+version made in a self-task (`start_self_task` with the `iterate-component` skill), and it governs
+only after the agent's keeper accepts it. A person changing the repository edits these files
+directly, like any other source.
 
-- System prompt review and optimization
-- Evaluation analysis
-- Agent testing and validation
+## Writing a good skill
 
-## Skill Guidelines
-
-**DO**:
-
-- Write clear, actionable workflows
-- Include concrete examples
-- Document prerequisites
-- Specify when to use the skill
-- Keep instructions focused and specific
-
-**DON'T**:
-
-- Create overly rigid step-by-step procedures (prefer principles)
-- Duplicate content across skills
-- Assume knowledge not in the skill
-- Make skills too long (split into multiple if needed)
-
-## Integration with Agent System
-
-Skills are loaded by `SkillsMiddleware` which:
-
-1. Scans this directory on agent startup
-2. Parses YAML front matter from each SKILL.md
-3. Injects skill summaries into system prompts
-4. Agent reads full skills via existing `read_file` tool
-
-See `packages/agent/src/middleware/skills.ts` for implementation details.
-
-## References
-
-- Based on Anthropic's skills pattern: https://docs.anthropic.com/en/docs/agents
-- Implementation from DeepAgents CLI: `~/projects/deepagents/libs/deepagents-cli/`
-- Skills video transcript: `skills-video-transcript.txt`
+- Say when to use it in the `description`; that is all the agent sees before loading it.
+- Prefer principles and examples to numbered procedures.
+- Keep one skill to one job; split it rather than letting it sprawl.
+- Don't duplicate another skill; point to it.
+- Refer to real paths and tool names, and check they still exist.
