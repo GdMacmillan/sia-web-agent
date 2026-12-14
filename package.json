@@ -26,7 +26,7 @@
     "measure:prompt": "tsx scripts/measure-prompt-budget.ts"
   },
   "dependencies": {
-    "@huggingface/inference": "4.13.33",
+    "@huggingface/inference": "4.14.2",
     "@jitl/quickjs-ng-wasmfile-release-asyncify": "^0.32.0",
     "@langchain/anthropic": "1.6.7",
     "@langchain/community": "1.1.29",
