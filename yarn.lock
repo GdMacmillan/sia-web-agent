@@ -5340,10 +5340,10 @@ onetime@^5.1.2:
   dependencies:
     mimic-fn "^2.1.0"
 
-openai@7.62.0, openai@^7.23.0, openai@^7.47.0:
-  version "7.62.0"
-  resolved "https://registry.yarnpkg.com/openai/-/openai-7.62.0.tgz#075beec2f82c94dc914efea016207a50573b449d"
-  integrity sha512-dehzgY2anBfU3H+FfWHCVjhb9ZRYzahzNpvmMExTmMaeU11i51NJIMJPDctgLiP4+pCh53KIsLVQ66ucKyDNMA==
+openai@7.71.0, openai@^7.23.0, openai@^7.47.0:
+  version "7.71.0"
+  resolved "https://registry.yarnpkg.com/openai/-/openai-7.71.0.tgz#abe77dfe237a6e4c32322a753a29a355b24972c2"
+  integrity sha512-kvKhj1q0VhpW+hL4ABELLvOrneaWuBQ16gtj+BvjMwz7vSWneZIwoR1Dhah/eEM7wtt9UuoiD6+BoV3tJbG8CA==
 
 openai@^6.37.0:
   version "6.49.0"
