@@ -29,6 +29,8 @@ import {
 import { HOST_CONTEXT_TRUST, wrapHostContext } from "../../../src/utils/host-context.js";
 import { JPEG_BYTES, PNG_BYTES } from "../fixtures/images.js";
 import { fakePdf } from "../fixtures/fake-pdf.js";
+import { fakeAnthropic } from "../helpers/fake-anthropic.js";
+import { anthropicError } from "../helpers/anthropic-errors.js";
 
 const SCAN_BYTES = fakePdf(["", ""]);
 
@@ -491,6 +493,99 @@ describe("file view middleware: scanned PDFs", () => {
     expect(textOf(note)).toContain(
       "'/one.pdf' is not shown: only 1 scanned PDF fit in one request",
     );
+  });
+});
+
+describe("file view middleware: a native Anthropic model", () => {
+  const anthropicModel = () =>
+    fakeModel({ name: "ChatAnthropic", model: "claude-sonnet-5-5" });
+  const scanTurn = () => [new HumanMessage("read the scan"), ...readStep(scan("/docs/scan.pdf"))];
+  const files = { "/docs/scan.pdf": SCAN_BYTES, "/a.png": PNG_BYTES };
+
+  it("attaches a scan as a PDF document and sets no parser", async () => {
+    const input = scanTurn();
+    const { seen } = await run(input, { files, model: anthropicModel() });
+    const [note] = added(input, seen[0].messages);
+    expect(textOf(note)).toContain("'/docs/scan.pdf' (scanned PDF, 2 page(s)) is attached below.");
+    expect(partsOf(note)).toEqual([
+      {
+        type: "document",
+        source: { type: "base64", media_type: "application/pdf", data: base64(SCAN_BYTES) },
+        title: "scan.pdf",
+      },
+    ]);
+    expect(seen[0].modelSettings).toBeUndefined();
+  });
+
+  it("still refuses a scan when the profile rules PDFs out", async () => {
+    const input = scanTurn();
+    const { seen, reads } = await run(input, {
+      files,
+      model: fakeModel({
+        name: "ChatAnthropic",
+        model: "claude-sonnet-5-5",
+        profile: { pdfInputs: false },
+      }),
+    });
+    expect(reads).toEqual([]);
+    expect(partsOf(added(input, seen[0].messages)[0])).toEqual([]);
+  });
+
+  it("sends the document and the image as Anthropic content blocks", async () => {
+    const input = [
+      new HumanMessage("look at both"),
+      ...readStep(scan("/docs/scan.pdf"), image("/a.png")),
+    ];
+    const { seen } = await run(input, { files, model: anthropicModel() });
+    const fake = fakeAnthropic();
+    await fake.model.invoke(seen[0].messages);
+    const blocks = fake.requests[0].messages.flatMap((message: any) =>
+      Array.isArray(message.content) ? message.content : [],
+    );
+    expect(blocks).toContainEqual(
+      expect.objectContaining({
+        type: "document",
+        source: { type: "base64", media_type: "application/pdf", data: base64(SCAN_BYTES) },
+        title: "scan.pdf",
+      }),
+    );
+    expect(blocks).toContainEqual(
+      expect.objectContaining({
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data: base64(PNG_BYTES) },
+      }),
+    );
+    expect(fake.requests[0]).not.toHaveProperty("plugins");
+  });
+
+  it("lets an account error through instead of retrying without the file", async () => {
+    const failure = anthropicError(
+      400,
+      "invalid_request_error",
+      "Your credit balance is too low to access the Anthropic API.",
+    );
+    const { seen, error } = await run(scanTurn(), {
+      files,
+      model: fakeAnthropic().model as any,
+      attempts: [failure],
+    });
+    expect(error).toBe(failure);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("still retries a refusal that is not an account error", async () => {
+    const refusal = anthropicError(
+      400,
+      "invalid_request_error",
+      "messages.1.content.1: PDF pages exceed the limit",
+    );
+    const { seen, error } = await run(scanTurn(), {
+      files,
+      model: fakeAnthropic().model as any,
+      attempts: [refusal],
+    });
+    expect(error).toBeUndefined();
+    expect(seen).toHaveLength(2);
   });
 });
 

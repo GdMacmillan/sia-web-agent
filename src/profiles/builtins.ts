@@ -45,7 +45,8 @@ interface BuiltinProfileEntry {
 const BUILTIN_PROFILES: BuiltinProfileEntry[] = [
   {
     name: "anthropic-claude",
-    // OpenRouter Anthropic Claude models, e.g. "anthropic/claude-sonnet-4-6".
+    // Claude models, through OpenRouter ("anthropic/claude-sonnet-4-6") or
+    // Anthropic's own API ("claude-sonnet-5-5").
     matches: (m) => /(^|\/)anthropic\/claude-/.test(m) || /^claude-/.test(m),
     build: () =>
       createHarnessProfile({ systemPromptSuffix: ANTHROPIC_CLAUDE_SUFFIX }),

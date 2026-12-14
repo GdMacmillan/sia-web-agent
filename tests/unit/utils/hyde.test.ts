@@ -20,12 +20,23 @@ import { HYDE_CONFIG } from "../../../src/utils/hyde.js";
 // Shared mock invoke function that can be configured per-test
 const mockInvoke = jest.fn();
 
-// Mock the model creation with shared mockInvoke
-jest.mock("../../../src/config/model-config.js", () => ({
-  createMemoryModel: jest.fn(async () => ({
-    invoke: mockInvoke,
-  })),
-}));
+// Mock the model creation with shared mockInvoke. A chat model answers with
+// an AIMessage, so the mock's plain `{ content }` is wrapped in one.
+jest.mock("../../../src/config/model-config.js", () => {
+  const { AIMessage } = jest.requireActual<
+    typeof import("@langchain/core/messages")
+  >("@langchain/core/messages");
+  return {
+    createMemoryModel: jest.fn(async () => ({
+      invoke: async (...args: unknown[]) => {
+        const result = (await mockInvoke(...args)) as {
+          content: ConstructorParameters<typeof AIMessage>[0];
+        };
+        return new AIMessage(result as never);
+      },
+    })),
+  };
+});
 
 describe("HyDE", () => {
   const originalEnv = process.env;
@@ -193,6 +204,21 @@ describe("HyDE", () => {
         | undefined;
       expect(config0?.callbacks?.[0]?.name).toBe(
         "usageEnvelopeCallbackHandler",
+      );
+    });
+
+    it("reads the text of a reply made of content blocks", async () => {
+      mockInvoke.mockResolvedValue({
+        content: [
+          { type: "text", text: "A cache keeps recent results " },
+          { type: "text", text: "close at hand." },
+        ],
+      });
+
+      const result = await generateHypotheticalDocument("caching", config);
+
+      expect(result.document).toBe(
+        "A cache keeps recent results close at hand.",
       );
     });
 

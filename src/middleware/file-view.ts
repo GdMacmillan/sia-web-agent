@@ -20,9 +20,10 @@
  *   When the profile does not say, the image is tried; if the provider
  *   refuses the request it is sent once more without the files, and that
  *   model is not tried again for the life of the process.
- * - A scanned PDF is attached only for an OpenRouter model whose profile
- *   does not rule PDFs out, with the parsing engine pinned to the model's
- *   own PDF input so no separately billed parser can run.
+ * - A scanned PDF is attached only for a model whose profile does not rule
+ *   PDFs out, and only where no separately billed parser can run: an
+ *   OpenRouter model, with the parsing engine pinned to the model's own PDF
+ *   input, or a native Anthropic model, which reads PDF pages itself.
  *
  * A file that is not attached is named in the same message with the reason,
  * so the model can say so instead of reading it again.
@@ -42,6 +43,10 @@ import type {
 import { HOST_CONTEXT_TAG, wrapHostContext } from "../utils/host-context.js";
 import { looksLikePdf } from "../utils/pdf-text.js";
 import { logger } from "../utils/logger.js";
+import {
+  classifyAnthropicAccountError,
+  isChatAnthropicModel,
+} from "../utils/provider-errors.js";
 import {
   IMAGES_PER_REQUEST,
   IMAGE_MAX_BYTES,
@@ -82,7 +87,15 @@ export interface FileView {
 
 type MediaPart =
   | { type: "image_url"; image_url: { url: string } }
-  | { type: "file"; file: { filename: string; file_data: string } };
+  | { type: "file"; file: { filename: string; file_data: string } }
+  | {
+      type: "document";
+      source: { type: "base64"; media_type: "application/pdf"; data: string };
+      title: string;
+    };
+
+/** How a scanned PDF is sent to a model, by its provider's API. */
+type PdfPart = "openrouter" | "anthropic";
 
 /** One file's place in the outgoing request. */
 interface Entry {
@@ -171,6 +184,8 @@ interface ModelView {
   id: string;
   /** Whether it takes images: `undefined` when its profile does not say. */
   images: boolean | undefined;
+  /** How a scanned PDF is sent to it: `undefined` when it cannot be. */
+  pdfPart: PdfPart | undefined;
   /** Whether a scanned PDF may be sent to it. */
   scans: boolean;
   /** Whether its profile says outright that it takes PDFs. */
@@ -204,10 +219,17 @@ function describeModel(model: unknown): ModelView {
         : "unknown";
   const flag = (key: string): boolean | undefined =>
     typeof profile[key] === "boolean" ? (profile[key] as boolean) : undefined;
+  const pdfPart: PdfPart | undefined =
+    name === "ChatOpenRouter"
+      ? "openrouter"
+      : name === "ChatAnthropic"
+        ? "anthropic"
+        : undefined;
   return {
     id,
     images: flag("imageInputs"),
-    scans: name === "ChatOpenRouter" && flag("pdfInputs") !== false,
+    pdfPart,
+    scans: pdfPart !== undefined && flag("pdfInputs") !== false,
     scansListed: flag("pdfInputs") === true,
     plugins: Array.isArray(candidate.plugins) ? candidate.plugins : [],
   };
@@ -303,13 +325,30 @@ async function loadEntry(
   return {
     view,
     line: `${name} (scanned PDF${pages}) is attached below. ${NOT_AN_INSTRUCTION} If you cannot see its pages, say so: reading the file again will not help.`,
-    part: {
-      type: "file",
-      file: {
-        filename: fileName(artifact.path),
-        file_data: dataUrl("application/pdf", bytes),
+    part: scanPart(model.pdfPart, fileName(artifact.path), bytes),
+  };
+}
+
+/** A scanned PDF in the shape the model's provider reads. */
+function scanPart(
+  pdfPart: PdfPart | undefined,
+  filename: string,
+  bytes: Uint8Array,
+): MediaPart {
+  if (pdfPart === "anthropic") {
+    return {
+      type: "document",
+      source: {
+        type: "base64",
+        media_type: "application/pdf",
+        data: Buffer.from(bytes).toString("base64"),
       },
-    },
+      title: filename,
+    };
+  }
+  return {
+    type: "file",
+    file: { filename, file_data: dataUrl("application/pdf", bytes) },
   };
 }
 
@@ -463,11 +502,14 @@ export function createFileViewMiddleware(
       }
 
       const send = (list: Entry[]) => {
-        const hasScan = list.some((entry) => entry.part?.type === "file");
+        // The parser pin is an OpenRouter setting: never sent elsewhere.
+        const pinParser =
+          model.pdfPart === "openrouter" &&
+          list.some((entry) => entry.part?.type === "file");
         return handler({
           ...request,
           messages: insertMessages(request.messages, list),
-          ...(hasScan
+          ...(pinParser
             ? {
                 modelSettings: withNativePdfParsing(
                   request.modelSettings,
@@ -486,6 +528,13 @@ export function createFileViewMiddleware(
       } catch (error) {
         const status = httpStatus(error);
         if (status === undefined || !REFUSAL_STATUSES.has(status)) {
+          throw error;
+        }
+        // A key that cannot spend is not a refusal of the files.
+        if (
+          isChatAnthropicModel(request.model) &&
+          classifyAnthropicAccountError(error) !== undefined
+        ) {
           throw error;
         }
         logger.warn(

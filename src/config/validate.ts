@@ -35,12 +35,15 @@ export function validateConfig(config: AgentConfig): ValidationResult {
 
   const { llm } = config;
   const requiresKey =
-    llm.provider === "openrouter" || llm.provider === "openai";
+    llm.provider === "openrouter" ||
+    llm.provider === "anthropic" ||
+    llm.provider === "openai";
 
   if (requiresKey && !llm.apiKey) {
     const prefix = llm.envPrefix;
     const urls: Record<string, string> = {
       OPENROUTER: "https://openrouter.ai/keys",
+      ANTHROPIC: "https://platform.claude.com/settings/keys",
       OPENAI: "https://platform.openai.com/api-keys",
     };
     errors.push(

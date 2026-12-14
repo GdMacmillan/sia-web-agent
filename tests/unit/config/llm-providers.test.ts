@@ -23,6 +23,9 @@ beforeEach(() => {
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_MODEL;
   delete process.env.OPENAI_BASE_URL;
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_MODEL;
+  delete process.env.ANTHROPIC_BASE_URL;
   delete process.env.VLLM_API_KEY;
   delete process.env.VLLM_MODEL;
   delete process.env.VLLM_BASE_URL;
@@ -123,6 +126,37 @@ describe("resolveProviderConfig", () => {
     it("throws when API key is missing for openai", () => {
       expect(() => resolveProviderConfig()).toThrow(/API key required/);
       expect(() => resolveProviderConfig()).toThrow(/OPENAI_API_KEY/);
+    });
+  });
+
+  describe("anthropic provider", () => {
+    beforeEach(() => {
+      process.env.LLM_PROVIDER = "anthropic";
+    });
+
+    it("resolves with Anthropic's own API as the default", () => {
+      process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+
+      const config = resolveProviderConfig();
+
+      expect(config.apiKey).toBe("sk-ant-test");
+      expect(config.model).toBe("claude-sonnet-5-5");
+      expect(config.baseUrl).toBe("https://api.anthropic.com");
+    });
+
+    it("takes the model and base URL from ANTHROPIC_* vars", () => {
+      process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+      process.env.ANTHROPIC_MODEL = "claude-haiku-5-5";
+      process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:9000";
+
+      const config = resolveProviderConfig();
+
+      expect(config.model).toBe("claude-haiku-5-5");
+      expect(config.baseUrl).toBe("http://127.0.0.1:9000");
+    });
+
+    it("throws when API key is missing for anthropic", () => {
+      expect(() => resolveProviderConfig()).toThrow(/ANTHROPIC_API_KEY/);
     });
   });
 

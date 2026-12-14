@@ -21,12 +21,23 @@ import { DECOMPOSITION_CONFIG } from "../../../src/utils/query-decomposition.js"
 // Shared mock invoke function that can be configured per-test
 const mockInvoke = jest.fn();
 
-// Mock the model creation with shared mockInvoke
-jest.mock("../../../src/config/model-config.js", () => ({
-  createMemoryModel: jest.fn(async () => ({
-    invoke: mockInvoke,
-  })),
-}));
+// Mock the model creation with shared mockInvoke. A chat model answers with
+// an AIMessage, so the mock's plain `{ content }` is wrapped in one.
+jest.mock("../../../src/config/model-config.js", () => {
+  const { AIMessage } = jest.requireActual<
+    typeof import("@langchain/core/messages")
+  >("@langchain/core/messages");
+  return {
+    createMemoryModel: jest.fn(async () => ({
+      invoke: async (...args: unknown[]) => {
+        const result = (await mockInvoke(...args)) as {
+          content: ConstructorParameters<typeof AIMessage>[0];
+        };
+        return new AIMessage(result as never);
+      },
+    })),
+  };
+});
 
 describe("Query Decomposition", () => {
   const originalEnv = process.env;
@@ -209,6 +220,26 @@ describe("Query Decomposition", () => {
 
   describe("decomposeQuery", () => {
     const config = DECOMPOSITION_CONFIG;
+
+    it("parses a reply made of content blocks", async () => {
+      mockInvoke.mockResolvedValue({
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              is_complex: true,
+              reasoning: "Two topics",
+              sub_queries: ["sessions", "tokens"],
+            }),
+          },
+        ],
+      });
+
+      const { result } = await decomposeQuery("sessions and tokens", config);
+
+      expect(result.isComplex).toBe(true);
+      expect(result.subQueries).toEqual(["sessions", "tokens"]);
+    });
 
     it("should decompose a complex query into sub-queries", async () => {
       mockInvoke.mockResolvedValue({

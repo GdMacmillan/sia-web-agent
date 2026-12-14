@@ -2,13 +2,16 @@
  * Auto-Continue Middleware
  *
  * Retries failed LLM API calls on transient errors (429 rate limits,
- * 5xx server errors, network errors) using exponential backoff with jitter.
+ * 5xx server errors including Anthropic's 529 "overloaded", network errors)
+ * using exponential backoff with jitter. Anthropic's monthly spend cap is a
+ * 429 that no wait clears, so it is never retried.
  * Placed first in the middleware stack so retries are invisible to
  * cost tracking and all downstream middleware.
  */
 
 import { createMiddleware, type AgentMiddleware } from "langchain";
 import { logger } from "../utils/logger.js";
+import { isAnthropicSpendCap } from "../utils/provider-errors.js";
 
 // ─── Types ───────────────────────────────────────────────────
 
@@ -34,7 +37,7 @@ const DEFAULT_CONFIG: AutoContinueConfig = {
 
 // ─── Retryable HTTP status codes ─────────────────────────────
 
-const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504, 529]);
 
 // ─── Network error patterns ─────────────────────────────────
 
@@ -61,6 +64,10 @@ export function isRetryableError(error: unknown): boolean {
   }
 
   if (!(error instanceof Error)) {
+    return false;
+  }
+
+  if (isAnthropicSpendCap(error)) {
     return false;
   }
 

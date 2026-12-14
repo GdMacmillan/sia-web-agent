@@ -1,23 +1,31 @@
 /**
- * Cap-exhaustion middleware (AGI-235).
+ * Cap-exhaustion middleware.
  *
- * Detects OpenRouter's "key spend limit reached" 429 and surfaces it as a
- * `cap_exhausted` custom event so the web UI can show the global banner
- * without inventing a private side channel. The model error is re-thrown
- * unchanged after the event dispatches — the agent's normal retry / abort
- * paths still run.
+ * Detects a provider error that means the key cannot spend and surfaces it
+ * as a `cap_exhausted` custom event, so the host can tell the person why the
+ * run stopped without inventing a private side channel. The model error is
+ * re-thrown unchanged after the event dispatches, so the agent's normal
+ * retry / abort paths still run.
  *
- * OR signals cap exhaustion with HTTP 429 + an error body that includes a
- * `metadata.reason` of `key_limit` (sometimes `daily_limit` / `monthly_limit`
- * for resetting caps). We match on any `*_limit` reason and on the literal
- * "spend limit" substring as a belt-and-braces fallback for routers that
- * change the field name without notice.
+ * - OpenRouter signals a key spend limit with HTTP 429 and an error body
+ *   whose `metadata.reason` is `key_limit` (sometimes `daily_limit` /
+ *   `monthly_limit` for resetting caps). Any `*_limit` reason matches, and so
+ *   does the literal "spend limit" in the message, as a fallback for a router
+ *   that renames the field.
+ * - A native Anthropic model's errors are classified by
+ *   `classifyAnthropicAccountError` (`utils/provider-errors.ts`): out of
+ *   credit, a spend limit, an invalid key, a missing workspace, or no key at
+ *   all. Its reasons start with `anthropic_`.
  */
 
 import { createMiddleware, type AgentMiddleware } from "langchain";
 import { dispatchCustomEvent } from "@langchain/core/callbacks/dispatch";
 import { z } from "zod";
 import { logger } from "../utils/logger.js";
+import {
+  classifyAnthropicAccountError,
+  isChatAnthropicModel,
+} from "../utils/provider-errors.js";
 
 export const CapExhaustedDataSchema = z.object({
   reason: z.string(),
@@ -78,6 +86,13 @@ function extractReason(err: ErrLike): string | null {
   return null;
 }
 
+function modelIdOf(model: unknown): string | undefined {
+  const m = model as { modelName?: unknown; model?: unknown } | undefined;
+  if (typeof m?.modelName === "string") return m.modelName;
+  if (typeof m?.model === "string") return m.model;
+  return undefined;
+}
+
 export function createCapExhaustionMiddleware(
   options: CapExhaustionMiddlewareOptions = {},
 ): AgentMiddleware {
@@ -97,15 +112,18 @@ export function createCapExhaustionMiddleware(
       } catch (err) {
         const e = err as ErrLike;
         const status = e.status ?? e.statusCode ?? 0;
-        const reason = extractReason(e);
-        if (status === 429 && reason) {
+        const reason = isChatAnthropicModel(request?.model)
+          ? classifyAnthropicAccountError(err)
+          : status === 429
+            ? extractReason(e)
+            : null;
+        if (reason) {
           const event: CapExhaustedEvent = {
             type: "cap_exhausted",
             data: {
               reason,
               message: e.message,
-              model: (request?.model as { modelName?: string; model?: string })
-                ?.modelName,
+              model: modelIdOf(request?.model),
               timestamp: Date.now(),
             },
           };

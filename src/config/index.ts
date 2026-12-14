@@ -48,6 +48,8 @@ export {
   logModelConfigs,
   validateModelConfigs,
   createChatModel,
+  createModelForEndpoint,
+  ANTHROPIC_MAX_OUTPUT_TOKENS,
   createPlanModel,
   createResearchModel,
   createMemoryModel,

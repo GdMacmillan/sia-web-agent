@@ -40,11 +40,18 @@ const tavilyKey = config.services.tavily.apiKey;
 | Provider     | Env Prefix    | Default Base URL               | Requires Key | Default Model        |
 | ------------ | ------------- | ------------------------------ | ------------ | -------------------- |
 | `openrouter` | `OPENROUTER_` | `https://openrouter.ai/api/v1` | YES          | `openai/gpt-4o-mini` |
+| `anthropic`  | `ANTHROPIC_`  | `https://api.anthropic.com`    | YES          | `claude-sonnet-5-5`  |
 | `openai`     | `OPENAI_`     | `https://api.openai.com/v1`    | YES          | `gpt-4o-mini`        |
 | `vllm`       | `VLLM_`       | `http://localhost:8000/v1`     | NO           | (none)               |
 | `ollama`     | `OLLAMA_`     | `http://localhost:11434/v1`    | NO           | (none)               |
 | `lmstudio`   | `LMSTUDIO_`   | `http://localhost:1234/v1`     | NO           | (none)               |
 | `custom`     | `LLM_`        | (must set `LLM_BASE_URL`)      | NO           | (none)               |
+
+`anthropic` is the only provider not reached through an OpenAI-compatible
+endpoint: `createModelForEndpoint` builds a `ChatAnthropic` (native Messages
+API, `maxTokens` 16384 for every tier). Its base URL has no `/v1`; the SDK
+adds it. `ANTHROPIC_WORKSPACE_ID`, when set, is sent as the
+`anthropic-workspace-id` header.
 
 ## Model Tier System (NEW)
 

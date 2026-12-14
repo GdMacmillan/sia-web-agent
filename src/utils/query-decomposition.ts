@@ -384,11 +384,11 @@ export async function decomposeQuery(
     const model = await createMemoryModel();
     const prompt = config.promptTemplate.replace("{query}", query);
 
-    // Emit raw token usage for this side-channel LLM call (AGI-312).
+    // Emit raw token usage for this side-channel LLM call.
     const response = await model.invoke(prompt, {
       callbacks: [createUsageEnvelopeCallbackHandler()],
     });
-    const responseText = response.content.toString();
+    const responseText = response.text;
 
     // Parse JSON response
     const jsonMatch = responseText.match(/\{[\s\S]*\}/);

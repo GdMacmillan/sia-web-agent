@@ -89,6 +89,14 @@ export interface LLMConfig {
   tiers: ModelTiers;
 
   /**
+   * Anthropic workspace to bill (`ANTHROPIC_WORKSPACE_ID`), sent as the
+   * `anthropic-workspace-id` header. Needed only for a key scoped to a whole
+   * organization rather than one workspace. Read only when the provider is
+   * `anthropic`.
+   */
+  anthropicWorkspaceId?: string;
+
+  /**
    * Per-agent model overrides (legacy role-based).
    *
    * These map agent roles to specific models/keys. They take

@@ -48,6 +48,12 @@ const PROVIDER_PRESETS: Record<LLMProvider, ProviderPreset> = {
     defaultModel: "openai/gpt-4o-mini",
     requiresKey: true,
   },
+  anthropic: {
+    // The SDK appends /v1 itself, so the base has no version path.
+    defaultBaseUrl: "https://api.anthropic.com",
+    defaultModel: "claude-sonnet-5-5",
+    requiresKey: true,
+  },
   openai: {
     defaultBaseUrl: "https://api.openai.com/v1",
     defaultModel: "gpt-4o-mini",
@@ -132,6 +138,11 @@ function loadLLMConfig(): LLMConfig {
   const apiKey = env(`${prefix}_API_KEY`) || "";
   const model = env(`${prefix}_MODEL`) || preset.defaultModel;
 
+  const anthropicWorkspaceId =
+    provider === "anthropic"
+      ? env("ANTHROPIC_WORKSPACE_ID")?.trim() || undefined
+      : undefined;
+
   return {
     provider,
     envPrefix: prefix,
@@ -140,6 +151,7 @@ function loadLLMConfig(): LLMConfig {
     model,
     tiers: loadModelTiers(prefix, model),
     agentOverrides: loadAgentOverrides(prefix),
+    ...(anthropicWorkspaceId && { anthropicWorkspaceId }),
   };
 }
 

@@ -100,3 +100,30 @@ export function wrapHostContext(
   const { source, kind } = meta;
   return `<${HOST_CONTEXT_TAG} source="${source}" kind="${kind}">\n${HOST_CONTEXT_TRUST[source]}\n${escapeContextTags(body)}\n</${HOST_CONTEXT_TAG}>`;
 }
+
+const ENVELOPE_OPENING = new RegExp(
+  `^<${HOST_CONTEXT_TAG} source="(host|memory|server)" kind="([a-z]+)">\\n`,
+);
+
+/**
+ * The `kind` of a message that is exactly one host-context envelope, read
+ * from its opening tag; `undefined` for anything else, including a message
+ * that only quotes an envelope further in.
+ *
+ * @param content - A message's content: a string, or content blocks
+ */
+export function hostContextKindOf(
+  content: unknown,
+): HostContextKind | undefined {
+  const text =
+    typeof content === "string"
+      ? content
+      : Array.isArray(content) &&
+          content.length === 1 &&
+          typeof content[0]?.text === "string"
+        ? (content[0].text as string)
+        : undefined;
+  if (text === undefined) return undefined;
+  const match = ENVELOPE_OPENING.exec(text);
+  return match ? (match[2] as HostContextKind) : undefined;
+}

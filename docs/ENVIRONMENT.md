@@ -20,10 +20,11 @@ from the provider name (e.g. `openrouter` → `OPENROUTER_`, `openai` →
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `LLM_PROVIDER` | `openrouter` | One of `openrouter`, `openai`, `vllm`, `ollama`, `lmstudio`, `custom`. Unknown values fail at boot. |
+| `LLM_PROVIDER` | `openrouter` | One of `openrouter`, `anthropic`, `openai`, `vllm`, `ollama`, `lmstudio`, `custom`. Unknown values fail at boot. |
 | `{PREFIX}_API_KEY` | `""` | Provider API key. Empty is allowed (some providers like `vllm` / `ollama` are keyless). |
-| `{PREFIX}_BASE_URL` | provider preset | Override the provider's base URL. Presets: openrouter → `https://openrouter.ai/api/v1`, openai → `https://api.openai.com/v1`, vllm → `http://localhost:8000/v1`, ollama → `http://localhost:11434/v1`, lmstudio → `http://localhost:1234/v1`, custom → empty. |
-| `{PREFIX}_MODEL` | provider preset | Default model for any role/tier that doesn't have an override. Presets: openrouter → `openai/gpt-4o-mini`, openai → `gpt-4o-mini`, others → empty. |
+| `{PREFIX}_BASE_URL` | provider preset | Override the provider's base URL. Presets: openrouter → `https://openrouter.ai/api/v1`, anthropic → `https://api.anthropic.com` (no `/v1`), openai → `https://api.openai.com/v1`, vllm → `http://localhost:8000/v1`, ollama → `http://localhost:11434/v1`, lmstudio → `http://localhost:1234/v1`, custom → empty. |
+| `{PREFIX}_MODEL` | provider preset | Default model for any role/tier that doesn't have an override. Presets: openrouter → `openai/gpt-4o-mini`, anthropic → `claude-sonnet-5-5`, openai → `gpt-4o-mini`, others → empty. |
+| `ANTHROPIC_WORKSPACE_ID` | unset | `anthropic` only. Sent as the `anthropic-workspace-id` header, for a key not scoped to one workspace. |
 
 ### Model tiers (recommended)
 
