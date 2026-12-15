@@ -284,6 +284,9 @@ Additional tools come from middleware (not from `createStandardTools`):
 - **Images** — `generate_image`, `list_image_models` (via the seed
   component `components/image-generation`; only when the provider is
   OpenRouter with a key, and advertised after `load_skill("image")`).
+- **Video** — `watch_video` (via the seed component
+  `components/watch-video`; only when the provider is OpenRouter with a
+  key).
 - **Sub-agent delegation** — `task` (via `createSubAgentMiddleware`).
 
 ## Backends

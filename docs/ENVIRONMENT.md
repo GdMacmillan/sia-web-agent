@@ -135,6 +135,12 @@ summary stays in the thread.
 | `TAVILY_API_KEY` | `""` | Tavily API key for the `web_search` tool. Empty disables web search. |
 | `TAVILY_BASE_URL` | (unset) | Optional override base URL for the Tavily API (self-hosted/proxy deployments). Uses Tavily's default endpoint when unset. |
 
+### Video
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OPENROUTER_VIDEO_MODEL` | `google/gemini-3.5-flash-lite` | Model the `watch_video` tool (the `watch-video` seed component) sends videos to. Read on every call; blank means the default, and a value that is not a model id makes the call return an error. The tool exists only when the provider is OpenRouter and `OPENROUTER_API_KEY` is set. |
+
 ## Middleware tuning
 
 ### Summarization

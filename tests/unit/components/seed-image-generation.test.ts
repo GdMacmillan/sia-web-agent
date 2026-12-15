@@ -806,6 +806,7 @@ describe("seed image-generation component", () => {
   });
 
   describe("as a shipped component", () => {
+    const IMAGE_TOOLS = ["generate_image", "list_image_models"];
     const assemble = () =>
       prepareComponentAssembly({
         projectRoot: repoRoot,
@@ -824,17 +825,19 @@ describe("seed image-generation component", () => {
           (c) => `${c.manifest.name}@${c.manifest.version}:${c.manifest.kind}`,
         ),
       ).toContain(`image-generation@${VERSION}:tools`);
-      expect(assembly.tools.map((entry) => entry.name)).toEqual([
-        "generate_image",
-        "list_image_models",
-      ]);
+      // Other seeds add tools too; check only this component's, in order.
+      const names = assembly.tools.map((entry) => entry.name);
+      expect(names.filter((name) => IMAGE_TOOLS.includes(name))).toEqual(
+        IMAGE_TOOLS,
+      );
     });
 
     it("adds no tools when another provider is selected", async () => {
       process.env.LLM_PROVIDER = "ollama";
       const assembly = await assemble();
       expect(assembly.loaded?.skipped).toEqual([]);
-      expect(assembly.tools).toEqual([]);
+      const names = assembly.tools.map((entry) => entry.name);
+      expect(names.filter((name) => IMAGE_TOOLS.includes(name))).toEqual([]);
     });
 
     it("passes its own contract without a request", async () => {

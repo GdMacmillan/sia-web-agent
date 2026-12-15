@@ -619,8 +619,11 @@ const MIME_TYPES: Record<string, string> = {
   ".aac": "audio/aac",
   ".ogg": "audio/ogg",
   ".flac": "audio/flac",
+  ".m4a": "audio/mp4",
   // video
   ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".mkv": "video/x-matroska",
   ".webm": "video/webm",
   ".mpeg": "video/mpeg",
   ".mov": "video/quicktime",
