@@ -235,6 +235,12 @@ Non-tool middleware worth knowing about:
   models; see `docs/ARCHITECTURE.md` §System prompt stability. A
   middleware that appends to the system prompt must append only text that
   is fixed for the life of the process.
+- `stripMessageNamesMiddleware` — sends no speaker `name` on a user,
+  assistant or system message (request-only; a tool message keeps its
+  name, and state keeps every name). OpenRouter prepends a message's
+  name to its content for non-OpenAI models, so the model read its own
+  past turns as `model: …` and began its replies that way. Who said what
+  belongs in the content
 - `sourceEditNoteMiddleware` — appends a note to a successful
   `write_file` / `edit_file` of the installed source tree (the next
   install replaces the edit; it runs unreviewed until then). Silent in a

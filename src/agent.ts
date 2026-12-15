@@ -40,9 +40,11 @@ import {
   createSituationContextMiddleware,
   createFileViewMiddleware,
   createSystemPromptCacheMiddleware,
+  createStripMessageNamesMiddleware,
   FILE_VIEW_MIDDLEWARE_NAME,
   HOST_CONTEXT_MIDDLEWARE_NAME,
   SITUATION_CONTEXT_MIDDLEWARE_NAME,
+  STRIP_MESSAGE_NAMES_MIDDLEWARE_NAME,
   SYSTEM_PROMPT_CACHE_MIDDLEWARE_NAME,
   type SubAgent,
   type CompiledSubAgent,
@@ -164,6 +166,7 @@ export const KNOWN_MIDDLEWARE_NAMES: ReadonlySet<string> = new Set([
   FILE_VIEW_MIDDLEWARE_NAME,
   SITUATION_CONTEXT_MIDDLEWARE_NAME,
   HOST_CONTEXT_MIDDLEWARE_NAME,
+  STRIP_MESSAGE_NAMES_MIDDLEWARE_NAME,
   SYSTEM_PROMPT_CACHE_MIDDLEWARE_NAME,
   "knowledgeFormationMiddleware",
   "HumanInTheLoopMiddleware",
@@ -543,10 +546,12 @@ export async function createDeepAgent<
     // Subagent middleware: show the model an image or scanned PDF that
     // read_file named, on the outgoing request only.
     createFileViewMiddleware({ backend: filesystemBackend }),
-    // Subagent middleware: date and in-history context as messages, then the
-    // system prompt cache breakpoint — innermost, after every middleware
-    // that edits the system prompt.
+    // Subagent middleware: date and in-history context as messages, message
+    // names dropped (a provider may turn them into text), then the system
+    // prompt cache breakpoint — innermost, after every middleware that edits
+    // the system prompt.
     createHostContextMiddleware(),
+    createStripMessageNamesMiddleware(),
     createSystemPromptCacheMiddleware(),
   ];
 
@@ -569,7 +574,9 @@ export async function createDeepAgent<
   // the date. Main stack only: a sub-agent works on a narrower task. The
   // file view middleware sits outside both, so it sees the conversation
   // before any context message is appended and can tell where the turn
-  // starts.
+  // starts. The message names middleware sits just inside the host context
+  // middleware, so every message the model is sent goes without a speaker
+  // name: OpenRouter turns a name into a `{name}: ` prefix on the content.
   const tailMiddleware: AgentMiddleware[] = [
     anthropicPromptCachingMiddleware({
       unsupportedModelBehavior: "ignore",
@@ -577,6 +584,7 @@ export async function createDeepAgent<
     createFileViewMiddleware({ backend: filesystemBackend }),
     createSituationContextMiddleware(),
     createHostContextMiddleware(),
+    createStripMessageNamesMiddleware(),
     createSystemPromptCacheMiddleware({ modelId: orchestratorModel }),
     createKnowledgeFormationMiddleware({
       model: model as any,

@@ -6,8 +6,9 @@
  * checks that the system message the model receives never changes while the
  * changing context (date, skills list, the host's situation report, an
  * in-history system briefing) arrives as ordinary tagged messages — on the
- * request only, never in state. A loopback stand-in for the host answers the
- * situation reads.
+ * request only, never in state. No message but a tool result reaches the
+ * model with a speaker name, since a provider may turn one into text. A
+ * loopback stand-in for the host answers the situation reads.
  */
 import { describe, it, expect, beforeAll, afterAll, jest } from "@jest/globals";
 import { createServer, type Server } from "node:http";
@@ -167,7 +168,7 @@ describe("system prompt stability across turns", () => {
             content: "You are in room #general with two peers.",
             id: "system-context-general",
           }),
-          new HumanMessage("anything new?"),
+          new HumanMessage({ content: "anything new?", name: "alice" }),
         ],
       } as any,
       config,
@@ -256,6 +257,23 @@ describe("system prompt stability across turns", () => {
     expect(briefing?.text).toContain("You are in room #general");
     const briefingIdx = nextDay.indexOf(briefing!);
     expect(nextDay[briefingIdx + 1].text).toBe("anything new?");
+  });
+
+  it("sends no speaker name on any message but a tool result", () => {
+    const sent = model.calls.flat();
+    expect(sent.some((m) => AIMessage.isInstance(m))).toBe(true);
+    for (const message of sent) {
+      if (message.getType() === "tool") continue;
+      expect(message.name).toBeUndefined();
+    }
+  });
+
+  it("keeps the speaker names in state", () => {
+    const replies = finalState.messages.filter((m) => AIMessage.isInstance(m));
+    expect(replies.length).toBeGreaterThan(0);
+    for (const reply of replies) expect(reply.name).toBe("model");
+    const asked = finalState.messages.find((m) => m.text === "anything new?");
+    expect(asked?.name).toBe("alice");
   });
 
   it("writes none of the request-only context into state", () => {

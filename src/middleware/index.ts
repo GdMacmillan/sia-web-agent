@@ -95,3 +95,7 @@ export {
   SYSTEM_PROMPT_CACHE_MIDDLEWARE_NAME,
   type SystemPromptCacheMiddlewareOptions,
 } from "./system-prompt-cache.js";
+export {
+  createStripMessageNamesMiddleware,
+  STRIP_MESSAGE_NAMES_MIDDLEWARE_NAME,
+} from "./message-names.js";

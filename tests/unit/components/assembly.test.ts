@@ -46,6 +46,7 @@ const MAIN_BASELINE = [
   "fileViewMiddleware",
   "situationContextMiddleware",
   "hostContextMiddleware",
+  "stripMessageNamesMiddleware",
   "systemPromptCacheMiddleware",
   "knowledgeFormationMiddleware",
 ];
@@ -65,6 +66,7 @@ const SUBAGENT_BASELINE = [
   "PromptCachingMiddleware",
   "fileViewMiddleware",
   "hostContextMiddleware",
+  "stripMessageNamesMiddleware",
   "systemPromptCacheMiddleware",
 ];
 
