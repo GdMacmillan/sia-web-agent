@@ -151,6 +151,42 @@ after `load_skill("image")`. Its `current` names `0.2.0`, which reports
 each generation's cost to the host through `deps.usage` (§5) and needs SDK
 `^1.3.0`; `0.1.0` stays beside it, so going back is a pointer flip.
 
+`components/watch-video` is a second `tools` seed, with one tool,
+`watch_video`: the agent asks a question about a video and a model that
+watches it (`OPENROUTER_VIDEO_MODEL`, default
+`google/gemini-3.5-flash-lite`) answers in text. A link is sent as a link,
+a local video file (mp4, m4v, mov, webm or mpeg, at most 50 MiB) inline,
+and up to 32 still frames from one video as images. Files and frames are
+read only from the project root, the temp directory, the attached-files
+inbox and the granted folders, and never go anywhere but the OpenRouter
+request. It takes video only: no audio, and a GIF stays an image for
+`read_file`. Its gate, twin and contract follow `image-generation`, but it
+is not deferred: with the gate open it is advertised on every call. The
+design is to sample sparsely and never queue: each call is independent,
+nothing is locked, and how much to look at (a few frames, or `mode:
+"search"` on a link) is the caller's choice. Every result starts with
+header lines, ended by the first blank line, whose prefixes a reader may
+parse:
+
+```text
+Watched link: <url>
+Watched file: <absolute path> (<size>)    size absent when the path is not a readable file
+Watched frames: <count> from <folder>
+Watched nothing                           neither source nor frames, or both
+Mode: whole video (static) | search (agentic) | unknown
+Model: <model id>
+Cost: $<amount> | not reported            only when OpenRouter answered with 200
+```
+
+One `Watched` line comes first, then `Mode:` and `Model:`, then `Cost:`
+when present. A file or frames asked for in search mode reads `Mode: whole
+video (static); search works only on links`. Header values never span a
+line (control characters are escaped as `\uXXXX`). After the blank line
+comes the answer, or a single sentence starting `Error: `, which is how a
+reader tells a failure; an answer that itself begins with `Error:` is
+prefixed `Answer: `. A cost the provider reported is sent through
+`deps.usage` (§5) once per call, also when the answer turned out unusable.
+
 **How a seed version reaches an agent that already has the seed.** A new
 seed version is a new `.versions/<version>/` directory beside the old ones
 and a `current` that names it; old versions are never deleted. Then
@@ -460,7 +496,11 @@ event fills it.
 
 Report once per paid call, after the call succeeded and only when the
 provider reported a cost. The `image-generation` seed reports
-`kind: "image"` with the total for the request.
+`kind: "image"` with the total for the request. The `watch-video` seed
+reports `kind: "video"` for each request OpenRouter answered with a cost,
+also when the answer was unusable (the video never reached the model, or
+the provider's error came back inside the answer), because that spend is
+real.
 
 `entry.ts` is:
 

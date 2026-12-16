@@ -39,6 +39,7 @@ process; there is no out-of-band fetch.
 | `{PREFIX}_MIDTIER_MODEL` | Model tier for orchestrator / researcher / answer. | Recommended |
 | `{PREFIX}_HEAVY_THINKING_MODEL` | Model tier for the planner. | Recommended |
 | `{PREFIX}_{ROLE}_MODEL` | Per-role override (highest precedence). | No |
+| `OPENROUTER_VIDEO_MODEL` | The model `watch_video` (the `watch-video` seed) sends videos to. Trimmed; unset or blank means `google/gemini-3.5-flash-lite`. Read only when the provider is OpenRouter. | No |
 
 `{PREFIX}` matches the provider name uppercased: `OPENROUTER_`, `OPENAI_`,
 `VLLM_`, etc.
@@ -53,8 +54,10 @@ Anthropic Messages API client, not an OpenAI-compatible one:
 | `ANTHROPIC_WORKSPACE_ID` | Sent as the `anthropic-workspace-id` header on every request, for a key that is not scoped to one workspace. Trimmed; blank means not sent. Read for this provider only. | No |
 
 Every Anthropic model is asked for at most 16,384 output tokens. Image
-generation needs OpenRouter, so the `image-generation` seed offers no tools
-on this provider; reading images and scanned PDFs still works.
+generation and watching video need OpenRouter, so the `image-generation`
+and `watch-video` seeds offer no tools on this provider; reading images and
+scanned PDFs still works, and `read_file` on a video file says this agent
+can't watch video with its current model provider.
 
 #### Why a run stopped: `cap_exhausted`
 
@@ -264,11 +267,11 @@ republishes onto whatever message bus it uses, and computes cost
 host-side.
 
 A component that makes a paid call which is not a chat completion (an image
-generation, for example) reports it through the same endpoint with
-`deps.usage.report` (`src/components/usage.ts`): the same envelope, with
-`inputTokens` and `outputTokens` both `0`, a `kind` naming what was bought,
-and the cost the provider reported in `reportedCostUsd`. It is sent once per
-call, only when the provider reported a cost.
+generation or a watched video, for example) reports it through the same
+endpoint with `deps.usage.report` (`src/components/usage.ts`): the same
+envelope, with `inputTokens` and `outputTokens` both `0`, a `kind` naming
+what was bought, and the cost the provider reported in `reportedCostUsd`.
+It is sent once per call, only when the provider reported a cost.
 
 ### 2.1 Request
 
@@ -340,7 +343,8 @@ both.
   OpenRouter's: input plus cache reads plus cache writes.
 - `kind` — sent only on a cost report from a component, never on a token
   event. A short lowercase name for what was bought (`image` from the
-  `image-generation` seed); it matches `^[a-z0-9][a-z0-9._-]{0,63}$`.
+  `image-generation` seed, `video` from the `watch-video` seed); it
+  matches `^[a-z0-9][a-z0-9._-]{0,63}$`.
 - `reportedCostUsd` — sent only with `kind`. The cost in US dollars the
   provider reported for the call: a finite number from `0` to `1000`
   inclusive (`0` is a real report, not a missing one). The agent never

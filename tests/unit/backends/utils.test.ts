@@ -6,6 +6,8 @@
 
 import { describe, it, expect } from "@jest/globals";
 import {
+  getMimeType,
+  isTextMimeType,
   TOOL_RESULT_TOKEN_LIMIT,
   truncateIfTooLong,
   TRUNCATION_GUIDANCE,
@@ -69,5 +71,27 @@ describe("Backend Utils", () => {
         expect(result[result.length - 1]).toBe(TRUNCATION_GUIDANCE);
       });
     });
+  });
+
+  describe("getMimeType", () => {
+    it.each([
+      ["clip.mp4", "video/mp4"],
+      ["clip.M4V", "video/mp4"],
+      ["film.mkv", "video/x-matroska"],
+      ["door.mov", "video/quicktime"],
+      ["talk.m4a", "audio/mp4"],
+      ["talk.mp3", "audio/mpeg"],
+      ["loop.gif", "image/gif"],
+      ["notes.unknown", "text/plain"],
+    ])("reads %s as %s", (file, mime) => {
+      expect(getMimeType(file)).toBe(mime);
+    });
+
+    it.each(["film.mkv", "clip.m4v", "talk.m4a"])(
+      "treats %s as binary",
+      (file) => {
+        expect(isTextMimeType(getMimeType(file))).toBe(false);
+      },
+    );
   });
 });
