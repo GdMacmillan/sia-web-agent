@@ -35,6 +35,7 @@ import {
 } from "../../../src/utils/file-view.js";
 import { normalizeToolResult } from "../../../src/code-execution/ipc-bridge.js";
 import { StateBackend } from "../../../src/backends/state.js";
+import { setActiveToolPool } from "../../../src/components/registry.js";
 
 describe("FilesystemMiddleware", () => {
   it("should initialize with default backend (StateBackend)", () => {
@@ -229,7 +230,10 @@ describe("read_file on binary files", () => {
   it("returns a PDF as numbered text with a separator per page", async () => {
     await fsp.writeFile(
       path.join(dir, "report.pdf"),
-      fakePdf(["Quarterly report for the north region", "Total: 42 units sold"]),
+      fakePdf([
+        "Quarterly report for the north region",
+        "Total: 42 units sold",
+      ]),
     );
     const out = await readFile({ file_path: "/report.pdf" });
     const lines = out.split("\n").map((line) => line.replace(/^\s*\d+\t/, ""));
@@ -254,7 +258,11 @@ describe("read_file on binary files", () => {
       "[PDF text, lines 1-4 of 10. Continue with offset=4.]",
     );
 
-    const rest = await readFile({ file_path: "/long.pdf", offset: 4, limit: 100 });
+    const rest = await readFile({
+      file_path: "/long.pdf",
+      offset: 4,
+      limit: 100,
+    });
     expect(rest).toMatch(/^\s*5\tline 4 of text/);
     expect(rest).toContain("line 9 of text");
     expect(rest).not.toContain("Continue with offset");
@@ -332,7 +340,9 @@ describe("read_file on binary files", () => {
     await fsp.writeFile(path.join(dir, "photo.png"), JPEG_BYTES);
     const message = await callReadFile("/photo.png");
     expect(message.content).toContain("[image '/photo.png': image/jpeg,");
-    expect((message.artifact as { mimeType: string }).mimeType).toBe("image/jpeg");
+    expect((message.artifact as { mimeType: string }).mimeType).toBe(
+      "image/jpeg",
+    );
   });
 
   it("keeps the placeholder for a file named as an image that is not one", async () => {
@@ -345,7 +355,10 @@ describe("read_file on binary files", () => {
   });
 
   it("keeps the placeholder for an image type that cannot be shown", async () => {
-    await fsp.writeFile(path.join(dir, "photo.heic"), Buffer.from([0, 0, 0, 24]));
+    await fsp.writeFile(
+      path.join(dir, "photo.heic"),
+      Buffer.from([0, 0, 0, 24]),
+    );
     const message = await callReadFile("/photo.heic");
     expect(message.content).toBe(
       "[binary file '/photo.heic': image/heic, 4 bytes — not shown as text]",
@@ -377,7 +390,9 @@ describe("read_file on binary files", () => {
   it("returns only the marker string to a caller that is not the agent loop", async () => {
     await fsp.writeFile(path.join(dir, "shot.png"), PNG_BYTES);
     const backend = new FilesystemBackend({ rootDir: dir, virtualMode: true });
-    const tool = createFilesystemTools(backend).find((t) => t.name === "read_file")!;
+    const tool = createFilesystemTools(backend).find(
+      (t) => t.name === "read_file",
+    )!;
     // The code-execution tools API invokes a tool with its arguments alone
     // and passes the result through this normalizer.
     const result = await tool.invoke({ file_path: "/shot.png" });
@@ -397,14 +412,76 @@ describe("read_file on binary files", () => {
   });
 
   it("keeps the placeholder for other binary files", async () => {
-    await fsp.writeFile(
-      path.join(dir, "clip.mp4"),
-      Buffer.from([0x00, 0x00, 0x00, 0x18]),
-    );
-    const out = await readFile({ file_path: "/clip.mp4" });
+    await fsp.writeFile(path.join(dir, "deck.ppt"), Buffer.from([0, 1, 2, 3]));
+    const out = await readFile({ file_path: "/deck.ppt" });
     expect(out).toBe(
-      "[binary file '/clip.mp4': video/mp4, 4 bytes — not shown as text]",
+      "[binary file '/deck.ppt': application/vnd.ms-powerpoint, 4 bytes — not shown as text]",
     );
+  });
+
+  describe("a video or audio file", () => {
+    const watchVideo = { name: "watch_video" } as unknown as Parameters<
+      typeof setActiveToolPool
+    >[0][number];
+
+    beforeEach(async () => {
+      await fsp.writeFile(
+        path.join(dir, "clip.mp4"),
+        Buffer.from([0x00, 0x00, 0x00, 0x18]),
+      );
+    });
+
+    afterEach(() => {
+      setActiveToolPool([]);
+    });
+
+    it("points at watch_video when the agent has it", async () => {
+      setActiveToolPool([watchVideo]);
+      const out = await readFile({ file_path: "/clip.mp4" });
+      expect(out).toBe(
+        "[binary file '/clip.mp4': video/mp4, 4 bytes — not shown as text] Use watch_video with this path as source to ask about it.",
+      );
+    });
+
+    it("says video can't be watched when the agent lacks watch_video", async () => {
+      const out = await readFile({ file_path: "/clip.mp4" });
+      expect(out).toBe(
+        "[binary file '/clip.mp4': video/mp4, 4 bytes — not shown as text] This agent can't watch video with its current model provider.",
+      );
+    });
+
+    it("adds the sentence to a video too large to load", async () => {
+      setActiveToolPool([watchVideo]);
+      const file = path.join(dir, "long.mkv");
+      await fsp.writeFile(file, "");
+      await fsp.truncate(file, MAX_BINARY_READ_BYTES + 1);
+      const out = await readFile({ file_path: "/long.mkv" });
+      expect(out).toBe(
+        `[binary file '/long.mkv': video/x-matroska, ${MAX_BINARY_READ_BYTES + 1} bytes — too large to read] Use watch_video with this path as source to ask about it.`,
+      );
+    });
+
+    it("says audio can't be listened to, with or without watch_video", async () => {
+      await fsp.writeFile(path.join(dir, "talk.m4a"), Buffer.from([1, 2, 3]));
+      const without = await readFile({ file_path: "/talk.m4a" });
+      setActiveToolPool([watchVideo]);
+      const withTool = await readFile({ file_path: "/talk.m4a" });
+      const expected =
+        "[binary file '/talk.m4a': audio/mp4, 3 bytes — not shown as text] This agent can't listen to audio.";
+      expect(without).toBe(expected);
+      expect(withTool).toBe(expected);
+    });
+
+    it("keeps a GIF an image", async () => {
+      setActiveToolPool([watchVideo]);
+      await fsp.writeFile(
+        path.join(dir, "loop.gif"),
+        Buffer.from("GIF89a\x01\x00\x01\x00\x00\x00\x00;", "latin1"),
+      );
+      const out = await readFile({ file_path: "/loop.gif" });
+      expect(out).not.toContain("watch_video");
+      expect(out).not.toContain("binary file");
+    });
   });
 
   it("describes a binary file too large to load without reading it", async () => {

@@ -38,6 +38,7 @@ import {
   sanitizeToolCallId,
   formatContentWithLineNumbers,
 } from "../backends/utils.js";
+import { getActiveToolPool } from "../components/registry.js";
 import {
   type FilesystemPermission,
   type FilesystemOperation,
@@ -501,6 +502,27 @@ function readImage(
 }
 
 /**
+ * One more sentence for a video or audio file, saying what the agent can do
+ * with it; empty for anything else. `watch_video` comes from a component,
+ * present only when the model provider can watch video, so the sentence
+ * follows the tool pool recorded at assembly.
+ */
+function mediaNote(mimeType: string): string {
+  if (mimeType.startsWith("video/")) {
+    const canWatch = getActiveToolPool().some(
+      (entry) => entry.name === "watch_video",
+    );
+    return canWatch
+      ? " Use watch_video with this path as source to ask about it."
+      : " This agent can't watch video with its current model provider.";
+  }
+  if (mimeType.startsWith("audio/")) {
+    return " This agent can't listen to audio.";
+  }
+  return "";
+}
+
+/**
  * Create read_file tool using backend.
  */
 function createReadFileTool(
@@ -538,7 +560,7 @@ function createReadFileTool(
         // The backend declined to load it: report it, do not pretend to
         // have read it.
         return {
-          text: `[binary file '${file_path}': ${mimeType}, ${result.size ?? 0} bytes — too large to read]`,
+          text: `[binary file '${file_path}': ${mimeType}, ${result.size ?? 0} bytes — too large to read]${mediaNote(mimeType)}`,
         };
       }
       if (mimeType === "application/pdf") {
@@ -550,7 +572,7 @@ function createReadFileTool(
       // Any other binary: a safe, informative note, so the model knows the
       // file is binary rather than mis-reading bytes as text.
       return {
-        text: `[binary file '${file_path}': ${mimeType}, ${result.content.byteLength} bytes — not shown as text]`,
+        text: `[binary file '${file_path}': ${mimeType}, ${result.content.byteLength} bytes — not shown as text]${mediaNote(mimeType)}`,
       };
     } catch (error) {
       // Return errors as messages so the agent can recover

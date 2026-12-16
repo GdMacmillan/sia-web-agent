@@ -1,0 +1,11 @@
+{
+  "name": "watch-video",
+  "version": "0.1.0",
+  "kind": "tools",
+  "intent": "Answer a question about a video in text: send a link, a local video file or still frames from one video to an OpenRouter model that watches it, return what was watched, the mode, the model and the cost as header lines above the answer, and report the cost to the host.",
+  "sdk": "^1.3.0",
+  "depth": 0,
+  "lineage": {
+    "producedBy": "seed"
+  }
+}

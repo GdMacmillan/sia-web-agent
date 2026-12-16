@@ -66,7 +66,7 @@ src/                     # agent source
 ├── utils/               # shared utilities
 ├── vendor/              # vendored code
 └── web-search/          # Tavily backend
-components/              # seed component versions (execute-code, image-generation)
+components/              # seed component versions (execute-code, image-generation, watch-video)
 prompts/                 # system prompts: manager, planner, researcher, answer, plus shared and no-web-search
 skills/                  # extended capabilities loaded on demand
 scripts/                 # maintenance scripts (prompt budget, seed sync)
@@ -170,6 +170,17 @@ the orchestrator:
   `execute_code`. When the response carries a cost, the tool reports it
   to the host once through `deps.usage` (best-effort, never changing the
   result), so image spend is recorded with the agent's other usage.
+- **Video** (`components/watch-video`, a seed component of kind `tools`):
+  `watch_video` — asks a model that watches video (`OPENROUTER_VIDEO_MODEL`)
+  a question and returns its answer in text. A link is sent as a link, a
+  local video file inline (at most 50 MiB), still frames from one video
+  as images. Video only: no audio. It exists only when the provider is
+  OpenRouter and a key is set, and is advertised on every call then. The
+  result starts with header lines (`Watched …`, `Mode:`, `Model:`,
+  `Cost:`) that a reader may parse; `docs/COMPONENTS.md` §2 has the exact
+  format. The cost is reported to the host once through `deps.usage`.
+  `read_file` on a video file points at it, or says the provider can't
+  watch video when it is absent.
 - **Code Interpreter** (`src/code-interpreter/`, opt-in via
   `ENABLE_CODE_INTERPRETER=true`): `eval` — JavaScript in a sandboxed
   QuickJS WASM REPL with an in-REPL `task()` for parallel subagent
@@ -284,7 +295,8 @@ The agent's runtime behavior is defined by:
   remove the tool. A second seed, `components/image-generation` (kind
   `tools`), carries `generate_image` and `list_image_models`; it has a
   twin for type checking and tests but no bundled fallback, so when it
-  fails to load the tools are absent. See
+  fails to load the tools are absent. A third, `components/watch-video`
+  (kind `tools`), carries `watch_video` on the same terms. See
   [`docs/COMPONENTS.md`](docs/COMPONENTS.md).
 
 Both are first-class self-modification surfaces. When the agent is
