@@ -1,10 +1,11 @@
 /**
  * System Prompt Cache Middleware Tests
  *
- * For an Anthropic model, behind OpenRouter or native, the system prompt must
+ * For an Anthropic model, native or behind a gateway, the system prompt must
  * reach the wire as a content block carrying `cache_control`. For a native
- * `ChatAnthropic` model the last stored message before the per-call context
- * carries one too. For any other model the request must be unchanged.
+ * `ChatAnthropic` model and for `ChatOpenRouter`, the last stored message
+ * before the per-call context carries one too. For any other model the request
+ * must be unchanged.
  */
 
 import { describe, it, expect, afterEach, jest } from "@jest/globals";
@@ -43,7 +44,10 @@ function completion() {
 }
 
 /** Run one agent turn against `modelId` and return the request bodies sent. */
-async function sentBodies(modelId: string): Promise<any[]> {
+async function sentBodies(
+  modelId: string,
+  messages: unknown[] = [{ role: "user", content: "hi" }],
+): Promise<any[]> {
   const bodies: any[] = [];
   const fetchMock = jest.fn(
     async (_url: unknown, init?: { body?: unknown }) => {
@@ -62,7 +66,7 @@ async function sentBodies(modelId: string): Promise<any[]> {
     tools: [],
     middleware: [createSystemPromptCacheMiddleware()],
   });
-  await agent.invoke({ messages: [{ role: "user", content: "hi" }] });
+  await agent.invoke({ messages: messages as BaseMessage[] });
   return bodies;
 }
 
@@ -161,16 +165,19 @@ describe("createSystemPromptCacheMiddleware request handling", () => {
     expect(seen.messages[1]).toBe(messages[1]);
   });
 
-  it("leaves the messages alone for a Claude model behind a gateway", async () => {
-    const messages = [new HumanMessage("hi"), dateMessage()];
-    const seen = await run({
-      model: { model: "anthropic/claude-haiku-4.5" },
-      systemPrompt: SYSTEM,
-      messages,
-    });
+  it.each([
+    ["ChatOpenAI", { model: "anthropic/claude-haiku-4.5", getName: () => "ChatOpenAI" }],
+    ["an unnamed model", { model: "anthropic/claude-haiku-4.5" }],
+  ])(
+    "marks only the system prompt for a Claude model behind another gateway (%s)",
+    async (_name, model) => {
+      const messages = [new HumanMessage("hi"), dateMessage()];
+      const seen = await run({ model, systemPrompt: SYSTEM, messages });
 
-    expect(seen.messages).toBe(messages);
-  });
+      expect(seen.systemMessage.content[0].cache_control).toEqual(MARK);
+      expect(seen.messages).toBe(messages);
+    },
+  );
 
   it("passes a native request with nothing to mark through untouched", async () => {
     const request = {
@@ -205,15 +212,16 @@ function situationMessage(): HumanMessage {
 
 const MARK = { type: "ephemeral" };
 
+const toolTurn = (content: ToolMessage["content"]): BaseMessage[] => [
+  new HumanMessage("list the files"),
+  new AIMessage({
+    content: "",
+    tool_calls: [{ id: "call_1", name: "ls", args: {} }],
+  }),
+  new ToolMessage({ content, tool_call_id: "call_1", name: "ls" }),
+];
+
 describe("markConversationTail", () => {
-  const toolTurn = (content: ToolMessage["content"]): BaseMessage[] => [
-    new HumanMessage("list the files"),
-    new AIMessage({
-      content: "",
-      tool_calls: [{ id: "call_1", name: "ls", args: {} }],
-    }),
-    new ToolMessage({ content, tool_call_id: "call_1", name: "ls" }),
-  ];
 
   it("marks a human message before the date and situation messages", () => {
     const human = new HumanMessage({ content: "hello", id: "h1" });
@@ -273,17 +281,22 @@ describe("markConversationTail", () => {
     );
   });
 
-  it("leaves a tool result that is not plain text without a breakpoint", () => {
-    const messages = [
-      ...toolTurn([{ type: "image_url", image_url: { url: "data:," } }] as never),
-      dateMessage(),
-    ];
-    expect(markConversationTail(messages)).toBe(messages);
-  });
+  it.each([
+    [
+      "a tool result that is not plain text",
+      toolTurn([{ type: "image_url", image_url: { url: "data:," } }] as never),
+    ],
+    ["an empty tool result", toolTurn("")],
+    ["an assistant message", [new HumanMessage("list the files"), new AIMessage("ok")]],
+  ])("steps back past %s to the last message that can be marked", (_name, stored) => {
+    const messages = [...stored, dateMessage()];
 
-  it("does not mark an assistant message", () => {
-    const messages = [new HumanMessage("hi"), new AIMessage("hello"), dateMessage()];
-    expect(markConversationTail(messages)).toBe(messages);
+    const out = markConversationTail(messages);
+
+    expect(out[0].content).toEqual([
+      { type: "text", text: "list the files", cache_control: MARK },
+    ]);
+    expect(out.slice(1)).toEqual(messages.slice(1));
   });
 
   it("does not mark an empty text block", () => {
@@ -297,6 +310,142 @@ describe("markConversationTail", () => {
   it("returns the same array when there is only per-call context", () => {
     const messages = [situationMessage(), dateMessage()];
     expect(markConversationTail(messages)).toBe(messages);
+  });
+});
+
+describe("createSystemPromptCacheMiddleware with ChatOpenRouter on the wire", () => {
+  const CLAUDE = "anthropic/claude-sonnet-5.5";
+
+  /** Where the breakpoints sit, as `message.part`; a message-level one has no part. */
+  function breakpoints(body: any): string[] {
+    const found: string[] = [];
+    body.messages.forEach((message: any, m: number) => {
+      if (message.cache_control) found.push(`${m}`);
+      if (!Array.isArray(message.content)) return;
+      message.content.forEach((part: any, p: number) => {
+        if (part.cache_control) found.push(`${m}.${p}`);
+      });
+    });
+    return found;
+  }
+
+  it("marks the user message before the per-call context", async () => {
+    const [body] = await sentBodies(CLAUDE, [
+      new HumanMessage("hi"),
+      situationMessage(),
+      dateMessage(),
+    ]);
+
+    expect(body.messages[1]).toEqual({
+      role: "user",
+      content: [{ type: "text", text: "hi", cache_control: MARK }],
+    });
+    expect(breakpoints(body)).toEqual(["0.0", "1.0"]);
+  });
+
+  it("marks a tool result inside its text part and keeps it a tool message", async () => {
+    const [body] = await sentBodies(CLAUDE, [...toolTurn("a.txt"), dateMessage()]);
+
+    expect(body.messages[3]).toMatchObject({
+      role: "tool",
+      tool_call_id: "call_1",
+      content: [{ type: "text", text: "a.txt", cache_control: MARK }],
+    });
+    expect(breakpoints(body)).toEqual(["0.0", "3.0"]);
+  });
+
+  it("moves the breakpoint forward and sends the older message plain again", async () => {
+    const first = toolTurn("a.txt");
+    const second = [
+      ...first,
+      new AIMessage({
+        content: "",
+        tool_calls: [{ id: "call_2", name: "ls", args: {} }],
+      }),
+      new ToolMessage({ content: "b.txt", tool_call_id: "call_2", name: "ls" }),
+    ];
+    await sentBodies(CLAUDE, [...first, dateMessage()]);
+    const [body] = await sentBodies(CLAUDE, [...second, dateMessage()]);
+
+    expect(body.messages[3].content).toBe("a.txt");
+    expect(breakpoints(body)).toEqual(["0.0", "5.0"]);
+    expect(first[2].content).toBe("a.txt");
+  });
+
+  it("sends neighbouring user messages in the same shape once the breakpoint has moved on", async () => {
+    const users = [new HumanMessage("ann: hi"), new HumanMessage("bob: list the files")];
+    const [before] = await sentBodies(CLAUDE, [...users, dateMessage()]);
+    const [after] = await sentBodies(CLAUDE, [
+      ...users,
+      ...toolTurn("a.txt").slice(1),
+      dateMessage(),
+    ]);
+
+    const plain = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
+    expect(breakpoints(before)).toEqual(["0.0", "2.0"]);
+    expect(before.messages[1]).toEqual(plain("ann: hi"));
+    expect(after.messages.slice(1, 3)).toEqual([
+      plain("ann: hi"),
+      plain("bob: list the files"),
+    ]);
+    expect(users.map((message) => message.content)).toEqual([
+      "ann: hi",
+      "bob: list the files",
+    ]);
+  });
+
+  it("marks the last text part of a message that ends on a picture", async () => {
+    const image = { type: "image_url", image_url: { url: "data:image/png;base64,AA" } };
+    const [body] = await sentBodies(CLAUDE, [
+      new HumanMessage({ content: [{ type: "text", text: "look" }, image] }),
+      dateMessage(),
+    ]);
+
+    expect(body.messages[1].content).toEqual([
+      { type: "text", text: "look", cache_control: MARK },
+      image,
+    ]);
+  });
+
+  it.each([
+    ["an empty tool result", toolTurn("")],
+    ["an assistant message", [new HumanMessage("list the files"), new AIMessage("ok")]],
+  ])("steps back past %s", async (_name, stored) => {
+    const [body] = await sentBodies(CLAUDE, [...stored, dateMessage()]);
+
+    expect(breakpoints(body)).toEqual(["0.0", "1.0"]);
+  });
+
+  it("leaves a conversation with a non-Anthropic model unchanged", async () => {
+    const [body] = await sentBodies("openai/gpt-4o-mini", [
+      ...toolTurn("a.txt"),
+      dateMessage(),
+    ]);
+
+    expect(breakpoints(body)).toEqual([]);
+    expect(body.messages[3].content).toBe("a.txt");
+  });
+
+  it("keeps a tool message's id, name and status", () => {
+    const tool = new ToolMessage({
+      content: "boom",
+      tool_call_id: "call_1",
+      name: "ls",
+      id: "t1",
+      status: "error",
+    });
+
+    const [out] = markConversationTail([tool], "openrouter");
+
+    expect(ToolMessage.isInstance(out)).toBe(true);
+    expect(out).toMatchObject({
+      id: "t1",
+      name: "ls",
+      status: "error",
+      tool_call_id: "call_1",
+      content: [{ type: "text", text: "boom", cache_control: MARK }],
+    });
+    expect(tool.content).toBe("boom");
   });
 });
 
@@ -353,6 +502,32 @@ describe("createSystemPromptCacheMiddleware with ChatAnthropic on the wire", () 
     });
     expect(JSON.stringify(body.messages.slice(3))).not.toContain("cache_control");
     expect(blockBreakpoints(body)).toBe(2);
+  });
+
+  it("keeps parallel tool results together when the breakpoint steps back", async () => {
+    const { model, requests } = fakeAnthropic();
+    const call = (id: string) => ({ id, name: "ls", args: {} });
+    const messages: BaseMessage[] = [
+      new HumanMessage("list the files"),
+      new AIMessage({ content: "", tool_calls: [call("toolu_1"), call("toolu_2")] }),
+      new ToolMessage({ content: "a.txt", tool_call_id: "toolu_1", name: "ls" }),
+      new ToolMessage({ content: "", tool_call_id: "toolu_2", name: "ls" }),
+      dateMessage(),
+    ];
+    await model.invoke(markConversationTail(messages));
+
+    const [body] = requests;
+    const results = body.messages
+      .slice(2)
+      .flatMap((message: any) => (Array.isArray(message.content) ? message.content : []))
+      .filter((block: any) => block.type === "tool_result");
+    expect(body.messages.slice(2).every((m: any) => m.role === "user")).toBe(true);
+    expect(
+      results.map((block: any) => [block.tool_use_id, block.cache_control]),
+    ).toEqual([
+      ["toolu_1", MARK],
+      ["toolu_2", undefined],
+    ]);
   });
 
   it("stays within four breakpoints beside LangChain's caching middleware", async () => {
