@@ -547,9 +547,9 @@ export async function createDeepAgent<
     // read_file named, on the outgoing request only.
     createFileViewMiddleware({ backend: filesystemBackend }),
     // Subagent middleware: date and in-history context as messages, message
-    // names dropped (a provider may turn them into text), then the system
-    // prompt cache breakpoint — innermost, after every middleware that edits
-    // the system prompt.
+    // names dropped (a provider may turn them into text), then the prompt
+    // cache breakpoints (system prompt and conversation) — innermost, after
+    // every middleware that edits the system prompt or the messages.
     createHostContextMiddleware(),
     createStripMessageNamesMiddleware(),
     createSystemPromptCacheMiddleware(),
@@ -565,7 +565,7 @@ export async function createDeepAgent<
   // would write the cache every call and never read it. The breakpoints that
   // pay off come from `systemPromptCacheMiddleware`, innermost here so it sees
   // every message: it marks the system prompt's content block for any Claude
-  // model, and for a native `ChatAnthropic` model also the last stored
+  // model, and for `ChatAnthropic` and `ChatOpenRouter` also the last stored
   // message before the per-call situation and date messages. The host context
   // middleware keeps that system prompt byte-stable by sending the date and
   // in-history context as messages. Both sit after every middleware that

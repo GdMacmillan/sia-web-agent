@@ -12,15 +12,27 @@
  *   prompt) is then read from cache on later calls, which only works because
  *   the system prompt is byte-stable (see `utils/system-context.ts` and
  *   `middleware/host-context.ts`).
- * - On the last stored message, for `ChatAnthropic` only. The host appends
- *   request-only context after the conversation (today's date, the situation
- *   report), and it differs from one call to the next. A breakpoint on the
- *   last block would sit on that context, so the next call's prefix would
- *   differ there and the conversation would be written to cache every call
- *   and never read. The breakpoint goes on the last message before that
- *   context instead, so each call reads the conversation so far from cache.
- *   Only a top-level block can carry `cache_control`, so a tool result is
- *   sent as its own `tool_result` block with the breakpoint on it.
+ * - On the last stored message, for `ChatAnthropic` and `ChatOpenRouter`. The
+ *   host appends request-only context after the conversation (today's date,
+ *   the situation report), and it differs from one call to the next. A
+ *   breakpoint on the last block would sit on that context, so the next
+ *   call's prefix would differ there and the conversation would be written to
+ *   cache every call and never read. The breakpoint goes on the last message
+ *   before that context instead, so each call reads the conversation so far
+ *   from cache. When that message can't carry one (an empty tool result, an
+ *   assistant message), it goes on the nearest earlier message that can.
+ *
+ *   One moving breakpoint is enough: a later call sends the older message
+ *   plain again and still reads the cache entry written there. The two
+ *   routes differ only in how a message carries it. `ChatAnthropic` needs it
+ *   on a top-level block, so a tool result is sent as its own `tool_result`
+ *   block. OpenRouter takes it on a text part, for a tool result as for a
+ *   user message, never on the message itself. It also joins neighbouring
+ *   plain-string user messages into one block, which would change the prefix
+ *   once the breakpoint moves off one of them, so there every user message
+ *   is sent as a text part, marked or not. Other gateways are not known to
+ *   accept a breakpoint on a tool result, so they get the system prompt's
+ *   only.
  *
  * Other providers cache automatically by prefix (OpenAI, DeepSeek, Gemini
  * implicit caching) and get the request unchanged.
@@ -36,14 +48,16 @@
 
 import { createMiddleware, type AgentMiddleware } from "langchain";
 import {
-  AIMessage,
   HumanMessage,
   SystemMessage,
   ToolMessage,
   type BaseMessage,
 } from "@langchain/core/messages";
 import { hostContextKindOf } from "../utils/host-context.js";
-import { isChatAnthropicModel } from "../utils/provider-errors.js";
+import {
+  isChatAnthropicModel,
+  isChatOpenRouterModel,
+} from "../utils/provider-errors.js";
 
 export const SYSTEM_PROMPT_CACHE_MIDDLEWARE_NAME =
   "systemPromptCacheMiddleware";
@@ -165,25 +179,92 @@ function markToolResult(message: ToolMessage): HumanMessage | undefined {
 }
 
 /**
- * The request's messages with a breakpoint on the last message before the
- * host's per-call context, or the same array when there is nowhere to put
- * one. Never mutates a message.
+ * Message content with a breakpoint on its last non-empty text part, or
+ * `undefined` when it has none.
  */
-export function markConversationTail(messages: BaseMessage[]): BaseMessage[] {
-  let index = messages.length - 1;
-  while (index >= 0 && isRequestTail(messages[index])) index -= 1;
-  if (index < 0) return messages;
+function markLastText(content: BaseMessage["content"]): Block[] | undefined {
+  const blocks: Block[] =
+    typeof content === "string"
+      ? [{ type: "text", text: content }]
+      : [...(content as Block[])];
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    if (blocks[i].type !== "text" || !blocks[i].text) continue;
+    blocks[i] = { ...blocks[i], cache_control: EPHEMERAL };
+    return blocks;
+  }
+  return undefined;
+}
 
-  const target = messages[index];
-  let marked: BaseMessage | undefined;
-  if (ToolMessage.isInstance(target)) marked = markToolResult(target);
-  else if (HumanMessage.isInstance(target)) marked = markHuman(target);
-  else if (AIMessage.isInstance(target)) marked = undefined;
-  if (!marked) return messages;
+/** A user message with its plain-string content as one text part. */
+function withTextPart(message: BaseMessage): BaseMessage {
+  if (!HumanMessage.isInstance(message)) return message;
+  const { content, id, name } = message;
+  if (typeof content !== "string" || !content) return message;
+  return new HumanMessage({
+    content: [{ type: "text", text: content }],
+    ...(id ? { id } : {}),
+    ...(name ? { name } : {}),
+  });
+}
 
-  const next = [...messages];
-  next[index] = marked;
-  return next;
+/** How a route carries a conversation breakpoint. */
+export type BreakpointRoute = "anthropic" | "openrouter";
+
+/** A marked copy of a message, or `undefined` when it can't carry a breakpoint. */
+function markMessage(
+  message: BaseMessage,
+  route: BreakpointRoute,
+): BaseMessage | undefined {
+  const isTool = ToolMessage.isInstance(message);
+  if (!isTool && !HumanMessage.isInstance(message)) return undefined;
+  if (route === "anthropic") {
+    return isTool ? markToolResult(message) : markHuman(message);
+  }
+
+  const blocks = markLastText(message.content);
+  if (!blocks) return undefined;
+  const id = message.id ? { id: message.id } : {};
+  if (!isTool) {
+    return new HumanMessage({
+      content: blocks as HumanMessage["content"],
+      ...id,
+    });
+  }
+  return new ToolMessage({
+    content: blocks as ToolMessage["content"],
+    tool_call_id: message.tool_call_id,
+    ...id,
+    ...(message.name ? { name: message.name } : {}),
+    ...(message.status ? { status: message.status } : {}),
+  });
+}
+
+/**
+ * The request's messages with a breakpoint on the last message before the
+ * host's per-call context that can carry one, or the same array when none
+ * can. Never mutates a message.
+ */
+export function markConversationTail(
+  messages: BaseMessage[],
+  route: BreakpointRoute = "anthropic",
+): BaseMessage[] {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (isRequestTail(messages[index])) continue;
+    const marked = markMessage(messages[index], route);
+    if (!marked) continue;
+    const next =
+      route === "openrouter" ? messages.map(withTextPart) : [...messages];
+    next[index] = marked;
+    return next;
+  }
+  return messages;
+}
+
+/** The conversation breakpoint route of a Claude model, if it has one. */
+function breakpointRoute(model: unknown): BreakpointRoute | undefined {
+  if (isChatAnthropicModel(model)) return "anthropic";
+  if (isChatOpenRouterModel(model)) return "openrouter";
+  return undefined;
 }
 
 /** Create the prompt cache breakpoint middleware. */
@@ -193,9 +274,9 @@ export function createSystemPromptCacheMiddleware(
   return createMiddleware({
     name: SYSTEM_PROMPT_CACHE_MIDDLEWARE_NAME,
     wrapModelCall: async (request, handler) => {
-      const native = isChatAnthropicModel(request.model);
+      const route = breakpointRoute(request.model);
       if (
-        !native &&
+        route !== "anthropic" &&
         !isAnthropicModelId(readModelId(request.model, options.modelId))
       ) {
         return handler(request);
@@ -207,8 +288,8 @@ export function createSystemPromptCacheMiddleware(
             content: [{ type: "text", text, cache_control: EPHEMERAL }],
           })
         : request.systemMessage;
-      const messages = native
-        ? markConversationTail(request.messages)
+      const messages = route
+        ? markConversationTail(request.messages, route)
         : request.messages;
 
       if (systemMessage === request.systemMessage && messages === request.messages) {

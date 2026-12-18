@@ -8,7 +8,9 @@ import {
   classifyAnthropicAccountError,
   isAnthropicSpendCap,
   isChatAnthropicModel,
+  isChatOpenRouterModel,
 } from "../../../src/utils/provider-errors.js";
+import { ChatOpenRouter } from "@langchain/openrouter";
 import { fakeAnthropic } from "../helpers/fake-anthropic.js";
 import { anthropicError, textError } from "../helpers/anthropic-errors.js";
 
@@ -165,5 +167,17 @@ describe("isChatAnthropicModel", () => {
         },
       }),
     ).toBe(false);
+  });
+});
+
+describe("isChatOpenRouterModel", () => {
+  it("knows an OpenRouter model from anything else", () => {
+    expect(
+      isChatOpenRouterModel(
+        new ChatOpenRouter({ model: "anthropic/claude-sonnet-5.5", apiKey: "k" }),
+      ),
+    ).toBe(true);
+    expect(isChatOpenRouterModel(fakeAnthropic().model)).toBe(false);
+    expect(isChatOpenRouterModel(undefined)).toBe(false);
   });
 });

@@ -130,12 +130,21 @@ export function isAnthropicSpendCap(err: unknown): boolean {
   return readAnthropicError(err)?.errorCode === "enforced_spend_limit_reached";
 }
 
-/** Whether a model object is LangChain's native `ChatAnthropic`. */
-export function isChatAnthropicModel(model: unknown): boolean {
+function isModelNamed(model: unknown, name: string): boolean {
   const candidate = model as { getName?: () => string } | undefined;
   try {
-    return candidate?.getName?.() === "ChatAnthropic";
+    return candidate?.getName?.() === name;
   } catch {
     return false;
   }
+}
+
+/** Whether a model object is LangChain's native `ChatAnthropic`. */
+export function isChatAnthropicModel(model: unknown): boolean {
+  return isModelNamed(model, "ChatAnthropic");
+}
+
+/** Whether a model object is LangChain's `ChatOpenRouter`. */
+export function isChatOpenRouterModel(model: unknown): boolean {
+  return isModelNamed(model, "ChatOpenRouter");
 }
