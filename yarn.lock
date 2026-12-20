@@ -1211,23 +1211,23 @@
   resolved "https://registry.yarnpkg.com/@hono/node-server/-/node-server-2.1.1.tgz#9cfa8649e9ecbcd48edf505b103002402ea51e70"
   integrity sha512-ELuehkj5VCBdgEw9zs+ivkKwyzzUCSQuE96YmiPvn1ECBoZCczbFXJLeEGMTYjphP6gydh4pHMqEYPVMYUVgQg==
 
-"@huggingface/inference@4.13.33":
-  version "4.13.33"
-  resolved "https://registry.yarnpkg.com/@huggingface/inference/-/inference-4.13.33.tgz#533bfab086b96c1c81c05b060da12ad2ebf7b3c8"
-  integrity sha512-2BvmSaCNOO5tkJ+OD6KICSfhNE2qliU5pTwme+VMGAlC/y0jFQnmUuY1ZVSIgEzUitYWyQF62F02PioupNwphg==
+"@huggingface/inference@4.14.2":
+  version "4.14.2"
+  resolved "https://registry.yarnpkg.com/@huggingface/inference/-/inference-4.14.2.tgz#392731bc663b283381f8b7892db18738d0ff75e0"
+  integrity sha512-KnbmK4JbheT5FOo/4dH1OW8bpI90scFyJROV4VDeIcHUVmFomjA5uPJP6v+MRFM0FLQz/FfMeIdUwp5qYUEAkw==
   dependencies:
     "@huggingface/jinja" "^0.5.13"
-    "@huggingface/tasks" "^0.22.13"
+    "@huggingface/tasks" "^0.22.36"
 
 "@huggingface/jinja@^0.5.13":
   version "0.5.13"
   resolved "https://registry.yarnpkg.com/@huggingface/jinja/-/jinja-0.5.13.tgz#57b64e2172eaed4bee2cb74230832047d539a08d"
   integrity sha512-jM17MqFily1iyT/1LD3r5w8/CZiyapVB0+7vOw48PfVtzyKsXStmHE4jVTyDAD05Tqv3un1xrS9ILUU1ugQAYQ==
 
-"@huggingface/tasks@^0.22.13":
-  version "0.22.33"
-  resolved "https://registry.yarnpkg.com/@huggingface/tasks/-/tasks-0.22.33.tgz#1a9b0118937afd5e8dd239db42756bfe2015907c"
-  integrity sha512-/SeQi3W+d61dkTgh1fw8HsJ75UWsMYKFeu+wY1p0dBMKw0EGxCYZtTiCISy+r78fCLXvJ3gQKLNlU7oC3lCzQw==
+"@huggingface/tasks@^0.22.36":
+  version "0.22.70"
+  resolved "https://registry.yarnpkg.com/@huggingface/tasks/-/tasks-0.22.70.tgz#9dd1934efe0738798512e3f64740f3b39dd1a04a"
+  integrity sha512-YYx3knnHSLzeDkX3lLnTQTh4/UUyLDJ0Lg8/Hgt5QoMhux6n2PF+WHeaiCOi500NqYqtdb26AzJ32WQfeH6Fog==
 
 "@humanfs/core@^0.19.2":
   version "0.19.2"
@@ -1712,10 +1712,10 @@
     uuid "^14.0.0"
     zod "^3.25.76 || ^4"
 
-"@langchain/core@1.5.1":
-  version "1.5.1"
-  resolved "https://registry.yarnpkg.com/@langchain/core/-/core-1.5.1.tgz#41133473ab5bb68a3d79f95e4cd4a41abc4cceb9"
-  integrity sha512-vPtTZGYxzpJBDJ4BHkPJZpC4+ceAFl+Fs1YCXy2VQiUsPRvNEJmXIE/sJLza5MroKRltPLMfJ/qIsSPHqUBr1w==
+"@langchain/core@1.5.2":
+  version "1.5.2"
+  resolved "https://registry.yarnpkg.com/@langchain/core/-/core-1.5.2.tgz#9580a9ea4da8675500b61b4eb465a9b6c7e0750d"
+  integrity sha512-qWVSMSnLu/7VQP0vqGCO+rj62LYONOZw1Yhy7pfN7WTOhyx827FSANvexFYQs64Cq8j2dQg8GiGHcBKpnrrB2w==
   dependencies:
     "@cfworker/json-schema" "^4.1.4"
     "@standard-schema/spec" "^1.1.0"
@@ -1725,7 +1725,7 @@
     p-queue "^6.6.2"
     zod "^4.6.6"
 
-"@langchain/langgraph-checkpoint@1.2.3", "@langchain/langgraph-checkpoint@^1.2.2", "@langchain/langgraph-checkpoint@^1.2.3":
+"@langchain/langgraph-checkpoint@1.2.3", "@langchain/langgraph-checkpoint@^1.2.3":
   version "1.2.3"
   resolved "https://registry.yarnpkg.com/@langchain/langgraph-checkpoint/-/langgraph-checkpoint-1.2.3.tgz#01e3ca440cd8ab62e3765be312536bf0b4b98e7f"
   integrity sha512-7pjMUAA23SgENm4kyrPACmvjh+hVb/dT9nutYlCWEErhZTPbBZe0KWcuAA62ZU+Xqopu7r/wDNxGjRXCrpYFVA==
@@ -1740,10 +1740,10 @@
     p-queue "^9.0.1"
     p-retry "^7.1.1"
 
-"@langchain/langgraph@1.7.5", "@langchain/langgraph@^1.7.2":
-  version "1.7.5"
-  resolved "https://registry.yarnpkg.com/@langchain/langgraph/-/langgraph-1.7.5.tgz#c27ac95252ba259b981a7ef040c189708d589b7d"
-  integrity sha512-HeT0O1aOrOIUXLEER5uEvb4HjuYhYOfLKr2vid2HR+NjRVsHnhTfF+wZdzARTBYvWmP83xJx6ItQOPFN3KcfuQ==
+"@langchain/langgraph@1.7.7", "@langchain/langgraph@^1.7.5":
+  version "1.7.7"
+  resolved "https://registry.yarnpkg.com/@langchain/langgraph/-/langgraph-1.7.7.tgz#97d216caf757a3e13633455e4e91d603aaed1a7f"
+  integrity sha512-Ld4LddzssjOSQ5YCccRpToj220fY5OftDa/NRTgZpcJD+8OC5KN3hcy1E5/oZgO9CemH6SHB1Ni5HQGIeX2m1Q==
   dependencies:
     "@langchain/langgraph-checkpoint" "^1.2.3"
     "@langchain/langgraph-sdk" "~1.17.0"
@@ -1770,10 +1770,10 @@
     openai "^6.37.0"
     zod "^3.25.76 || ^4"
 
-"@langchain/openai@1.8.5":
-  version "1.8.5"
-  resolved "https://registry.yarnpkg.com/@langchain/openai/-/openai-1.8.5.tgz#ac31b1870d8cba2aa312c9f31fb3020741be7c7d"
-  integrity sha512-BOwfSNIquC+8E5hJqoYiO7PTuXDo271bMNHeKk+KYFG9+mY5cJ9O5gfnvhEy0Y+AlE6gi5XfVtVrWbvRcZs2iA==
+"@langchain/openai@1.8.6":
+  version "1.8.6"
+  resolved "https://registry.yarnpkg.com/@langchain/openai/-/openai-1.8.6.tgz#b56cea00cee3d4676278dea62aa268bd9838cc77"
+  integrity sha512-Z1/UuKzrTF4F2gSDSjembR0+LT+UtRF1wnaEf6w0cGyfNwhpcZs59lN8txHf76UcsVnvm7FAf0ym0KltmPy8mg==
   dependencies:
     js-tiktoken "^1.0.12"
     openai "^7.47.0"
@@ -1788,12 +1788,12 @@
     openai "^7.23.0"
     zod "^3.25.76 || ^4"
 
-"@langchain/openrouter@0.4.26":
-  version "0.4.26"
-  resolved "https://registry.yarnpkg.com/@langchain/openrouter/-/openrouter-0.4.26.tgz#f5d10d9c3edcc7a03f8b8f4fdc4d22272055b1fa"
-  integrity sha512-MpMcRC5ale7vBoNCt120LrFwfn06T6GrXmcdOxZADS9Lwk4NQR0hoZFb0gySmFKC9G0paSkjWtToo6czzr3JTA==
+"@langchain/openrouter@0.4.27":
+  version "0.4.27"
+  resolved "https://registry.yarnpkg.com/@langchain/openrouter/-/openrouter-0.4.27.tgz#1cbe1db52e0e4a103e3b785cccf0de8ebb8a31ac"
+  integrity sha512-rgZ9GbjYbFaPBVJdlcj0QTmTpT/i0zNaesA3+1Ccy2V+D4kFxCkewRoCJFGz0mU/C0pxc1yYv3GgyI/OA1eFhw==
   dependencies:
-    "@langchain/openai" "1.8.5"
+    "@langchain/openai" "1.8.6"
     eventsource-parser "^4.1.3"
     openai "^7.47.0"
 
@@ -2685,15 +2685,14 @@ available-typed-arrays@^1.0.7:
   dependencies:
     possible-typed-array-names "^1.0.0"
 
-axios@1.21.1:
-  version "1.21.1"
-  resolved "https://registry.yarnpkg.com/axios/-/axios-1.21.1.tgz#e15d57924d677aea9adb9f06b112b13b9ea0b9dd"
-  integrity sha512-6eI5Q/Y4u/Um9dDlsRoq5pY2rxnUTv+L4PpLitnbk/i4jb3MxLZ5CsN5Ih3IysbeRYK4pR+P7qfMsOQl9fwwFQ==
+axios@1.22.0:
+  version "1.22.0"
+  resolved "https://registry.yarnpkg.com/axios/-/axios-1.22.0.tgz#eeeb6dac0acfb33ad66680b68ab443f7a9b47f47"
+  integrity sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g==
   dependencies:
     follow-redirects "^1.16.2"
     form-data "^4.0.6"
     https-proxy-agent "^5.0.1"
-    proxy-from-env "^2.1.0"
 
 axios@^1.7.7:
   version "1.19.0"
@@ -4975,20 +4974,20 @@ keyv@^5.6.0:
   dependencies:
     "@keyv/serialize" "^1.1.1"
 
-langchain@1.6.8:
-  version "1.6.8"
-  resolved "https://registry.yarnpkg.com/langchain/-/langchain-1.6.8.tgz#386030eccd79d2347e601c6031ccc7c8d25826bc"
-  integrity sha512-sLyuJ69OI39O+8Mtw0PZbc6nN70oJKq1GuM513lJiloa2I/tFU2HDjMh870nA2Qu13Zy7kfVYjswxEFoBSwycA==
+langchain@1.6.10:
+  version "1.6.10"
+  resolved "https://registry.yarnpkg.com/langchain/-/langchain-1.6.10.tgz#5304c7e36b57a280a44f8a87626e266a344aa2da"
+  integrity sha512-RvbvH872Xs7/QEZ8PVBC6PGhUKVxHwNhD//Ry0tGxKT4TfQMImlxnOnQu5A+qDhLMbfBY5R8ON4oCyRSmBqaAQ==
   dependencies:
-    "@langchain/langgraph" "^1.7.2"
-    "@langchain/langgraph-checkpoint" "^1.2.2"
+    "@langchain/langgraph" "^1.7.5"
+    "@langchain/langgraph-checkpoint" "^1.2.3"
     langsmith ">=0.11.0 <1.0.0"
     zod "^4.6.6"
 
-langsmith@0.14.0, "langsmith@>=0.11.0 <1.0.0", "langsmith@>=0.4.0 <1.0.0":
-  version "0.14.0"
-  resolved "https://registry.yarnpkg.com/langsmith/-/langsmith-0.14.0.tgz#db6f1e5121ef9b5f579e89ef11f9b540959deb3d"
-  integrity sha512-GpOpjx2rfsfKD6A4nnWfG9kxYbLlx9//catR1eCUwW/nMQxj4Mq2OQL7NJO9MQ5ZcGnvgsnUZdxBZLd2JJC1qA==
+langsmith@0.14.5, "langsmith@>=0.11.0 <1.0.0", "langsmith@>=0.4.0 <1.0.0":
+  version "0.14.5"
+  resolved "https://registry.yarnpkg.com/langsmith/-/langsmith-0.14.5.tgz#212aa702fd10bf5f18dd9e63f3e12bddad275899"
+  integrity sha512-XxE/u34b9lzsOzQw79BN2AMkUa6r1PlPsvPRgeLIHPwzto0ogWv4IKPcW1NtTVNKxLSwtJawbBy45znt/Gs9lw==
   dependencies:
     p-queue "6.6.2"
 
@@ -5340,10 +5339,10 @@ onetime@^5.1.2:
   dependencies:
     mimic-fn "^2.1.0"
 
-openai@7.62.0, openai@^7.23.0, openai@^7.47.0:
-  version "7.62.0"
-  resolved "https://registry.yarnpkg.com/openai/-/openai-7.62.0.tgz#075beec2f82c94dc914efea016207a50573b449d"
-  integrity sha512-dehzgY2anBfU3H+FfWHCVjhb9ZRYzahzNpvmMExTmMaeU11i51NJIMJPDctgLiP4+pCh53KIsLVQ66ucKyDNMA==
+openai@7.71.0, openai@^7.23.0, openai@^7.47.0:
+  version "7.71.0"
+  resolved "https://registry.yarnpkg.com/openai/-/openai-7.71.0.tgz#abe77dfe237a6e4c32322a753a29a355b24972c2"
+  integrity sha512-kvKhj1q0VhpW+hL4ABELLvOrneaWuBQ16gtj+BvjMwz7vSWneZIwoR1Dhah/eEM7wtt9UuoiD6+BoV3tJbG8CA==
 
 openai@^6.37.0:
   version "6.49.0"
@@ -6530,10 +6529,10 @@ unicode-property-aliases-ecmascript@^2.0.0:
   resolved "https://registry.yarnpkg.com/unicode-property-aliases-ecmascript/-/unicode-property-aliases-ecmascript-2.2.0.tgz#301d4f8a43d2b75c97adfad87c9dd5350c9475d1"
   integrity sha512-hpbDzxUY9BFwX+UeBnxv3Sh1q7HFxj48DTmXchNgRa46lO8uj3/1iEn3MiNUYTg1g9ctIqXCCERn8gYZhHC5lQ==
 
-unpdf@2.2.1:
-  version "2.2.1"
-  resolved "https://registry.yarnpkg.com/unpdf/-/unpdf-2.2.1.tgz#390ca3fe522aa183fc867acf0e6b85dc669e7a28"
-  integrity sha512-tstQpe/fhxkDGY1ZtpejwnU14QZ9w0SYLo9lIZooB1zQ7QXVE4t+SBQUN/2a9+EBg9UrrO2bWlqdzV+UtoebHw==
+unpdf@2.2.3:
+  version "2.2.3"
+  resolved "https://registry.yarnpkg.com/unpdf/-/unpdf-2.2.3.tgz#dddc6a31d472b15fe136619357e7e3971087eae3"
+  integrity sha512-fDdQW4Wh+fYow4W0/Cid+Hh4ql1hw3RxhpwXCVHrDzwOpcptqww5QejjssClz7l/srO1S8ObdYswXQbtg+bjbg==
 
 unpipe@~1.0.0:
   version "1.0.0"
