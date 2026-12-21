@@ -228,7 +228,9 @@ implement the `AgentMiddleware` interface and register it in
 Non-tool middleware worth knowing about:
 
 - `knowledgeFormationMiddleware` — auto-extracts and stores learnings
-  after tasks
+  after tasks, and corrects a stored note in place when the run saw
+  evidence that contradicts it (`docs/GRAPH_MEMORY.md`, "Correcting a
+  stored note")
 - `autoContinueMiddleware` — handles continuation when the model stops
   short
 - `patchToolCallsMiddleware` — fixes dangling tool calls, ensures

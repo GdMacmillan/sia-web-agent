@@ -95,6 +95,7 @@ function extractionResponse(learning: {
   title: string;
   content: string;
   confidence?: number;
+  basis?: string;
 }) {
   return {
     content: JSON.stringify({
@@ -733,8 +734,611 @@ describe("Knowledge Formation Middleware", () => {
         new AIMessage("Thursdays."),
       ]);
 
-      expect(mockModel.invoke).toHaveBeenCalledTimes(2);
+      // Two extractions, and one comparison of the second run's learning with
+      // the note the first run stored. That reply carries no verdict, so the
+      // duplicate check stands.
+      expect(mockModel.invoke).toHaveBeenCalledTimes(3);
       expect(storeMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("correcting a stored note", () => {
+    const NOW = "2026-03-05T10:00:00.000Z";
+    const compareModel = { invoke: jest.fn() };
+
+    type StoredNote = ReturnType<typeof storedNote>;
+
+    /** A stored note, as search and a read both return it. */
+    function storedNote(
+      id: string,
+      title: string,
+      content: string,
+      meta: Record<string, unknown> = {},
+    ) {
+      return {
+        id,
+        type: "Conversation",
+        properties: {
+          user_input: `[note] ${title}`,
+          agent_output: content,
+          metadata: { entity_type: "note", title, status: "active", ...meta },
+        },
+      };
+    }
+
+    /** A comparing-model reply. */
+    function verdicts(...list: Record<string, unknown>[]) {
+      return { content: JSON.stringify({ verdicts: list }) };
+    }
+
+    /**
+     * Memory holding `found`, which search returns, and `stored`, which a
+     * read by id returns (the same notes unless a test says otherwise).
+     */
+    function memoryWith(
+      found: StoredNote[],
+      stored: StoredNote[] = found,
+      overrides: Partial<IGraphMemoryAdapter> = {},
+    ) {
+      const updateMock = jest.fn(async (req: { nodeId: string }) => ({
+        id: req.nodeId,
+        type: "Conversation",
+        properties: {},
+        version: 2,
+        changed_fields: ["content"],
+      }));
+      const retrieveMock = jest.fn(async (req: { nodeId: string }) => {
+        const note = stored.find((n) => n.id === req.nodeId);
+        if (!note) {
+          throw new Error("not found");
+        }
+        return note;
+      });
+      const storeMock = storedResponseMock();
+      _setMemoryAdapterForTests(
+        makeStubAdapter({
+          searchEntities: jest.fn(async () => ({
+            ...emptySearchResponse(),
+            results: found,
+          })) as any,
+          findSimilarEntities: jest.fn(async () => ({ results: [] })) as any,
+          retrieveEntity: retrieveMock as any,
+          updateEntity: updateMock as any,
+          storeEntity: storeMock as any,
+          ...overrides,
+        }),
+      );
+      return { updateMock, retrieveMock, storeMock };
+    }
+
+    /** What the one update wrote. */
+    function written(updateMock: jest.Mock) {
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      return updateMock.mock.calls[0]![0] as {
+        nodeId: string;
+        properties: {
+          content: string;
+          title?: string;
+          tags: string[];
+          custom_metadata: { corrections: Record<string, unknown>[] };
+        };
+        modes: Record<string, string>;
+      };
+    }
+
+    /** The text handed to the comparing model. */
+    function comparePrompt(): string {
+      const sent = compareModel.invoke.mock.calls[0]![0] as {
+        content: string;
+      }[];
+      return sent[1]!.content;
+    }
+
+    async function run(
+      options: { config?: Record<string, unknown>; messages?: unknown[] } = {},
+    ): Promise<void> {
+      const middleware = createKnowledgeFormationMiddleware({
+        model: mockModel as any,
+        reconcileModel: compareModel as any,
+        config: options.config as any,
+      });
+      const messages = options.messages ?? TASK_MESSAGES;
+      const runConfig = { configurable: { thread_id: "t1", run_id: "r1" } };
+      await middleware.beforeAgent?.({ messages } as any, runConfig as any);
+      await middleware.afterAgent?.({ messages } as any, runConfig as any);
+      await jest.runAllTimersAsync();
+    }
+
+    const STALE = "Printer B7 is out of order and waiting for a new fuser.";
+    const FIXED =
+      "Printer B7 was out of order until 2026-03-03, when a new fuser was fitted; it prints again.";
+    const HARDWARE_NOTE = [
+      "Office hardware, from the February walk-through.",
+      STALE,
+      "The plotter in room 12 takes A1 rolls only.",
+    ].join("\n\n");
+    const hardwareNote = (meta: Record<string, unknown> = {}) =>
+      storedNote("conv_hw", "Office hardware status", HARDWARE_NOTE, meta);
+    const REPAIR = {
+      title: "Printer B7 repaired on March 3",
+      content:
+        "Printer B7 was repaired on 2026-03-03, when a new fuser was fitted. It prints again.",
+      basis: "observed",
+    };
+    const conflict = (extra: Record<string, unknown> = {}) =>
+      verdicts({
+        pair: 1,
+        verdict: "conflict",
+        old_text: STALE,
+        new_text: FIXED,
+        ...extra,
+      });
+
+    beforeEach(() => {
+      mockModel.invoke.mockReset();
+      compareModel.invoke.mockReset();
+      jest.setSystemTime(new Date(NOW));
+    });
+
+    it("replaces the passage the run saw to be wrong, records what it said, and does not store the learning beside it", async () => {
+      mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+      compareModel.invoke.mockResolvedValue(conflict());
+      const { updateMock, storeMock } = memoryWith([hardwareNote()]);
+      const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+
+      await run();
+
+      const update = written(updateMock);
+      expect(update.nodeId).toBe("conv_hw");
+      expect(update.properties.content).toBe(
+        HARDWARE_NOTE.replace(STALE, `${FIXED} [corrected 2026-03-05]`),
+      );
+      expect(update.properties.title).toBeUndefined();
+      expect(update.properties.tags).toEqual(["auto-corrected"]);
+      expect(update.modes).toEqual({ content: "replace", tags: "merge" });
+      expect(update.properties.custom_metadata.corrections).toEqual([
+        expect.objectContaining({
+          at: NOW,
+          thread_id: "t1",
+          run_id: "r1",
+          replaced: STALE,
+          replacement: FIXED,
+          learning_title: REPAIR.title,
+        }),
+      ]);
+      expect(storeMock).not.toHaveBeenCalled();
+      expect(mockModel.invoke).toHaveBeenCalledTimes(1);
+      expect(compareModel.invoke).toHaveBeenCalledTimes(1);
+      expect(comparePrompt()).toContain(STALE);
+      expect(loggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({ entityId: "conv_hw", threadId: "t1" }),
+        "[KnowledgeFormation] Corrected note",
+      );
+      expect(loggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reason: "corrected-note",
+          matchedId: "conv_hw",
+        }),
+        "[KnowledgeFormation] Skipped learning",
+      );
+      loggerInfo.mockRestore();
+    });
+
+    it("changes nothing else in a long note that holds many facts", async () => {
+      const sections = Array.from(
+        { length: 30 },
+        (_, i) =>
+          `Section ${i}: the supplier for item K${i} delivers on weekday ${i % 5} and invoices monthly.`,
+      );
+      sections[17] = STALE;
+      const longNote = sections.join("\n\n");
+      expect(longNote.length).toBeGreaterThan(2000);
+      mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+      // The model returns the quote re-wrapped: the words are what count.
+      compareModel.invoke.mockResolvedValue(
+        conflict({ old_text: STALE.replace(" and ", "\nand   ") }),
+      );
+      const { updateMock } = memoryWith([
+        storedNote("conv_long", "Suppliers and office hardware", longNote),
+      ]);
+
+      await run();
+
+      // Only the passage about the subject was shown to the model.
+      expect(comparePrompt()).toContain(STALE);
+      expect(comparePrompt()).not.toContain("Section 3:");
+      const update = written(updateMock);
+      const [before, after] = longNote.split(STALE);
+      expect(update.properties.content).toBe(
+        `${before}${FIXED} [corrected 2026-03-05]${after}`,
+      );
+    });
+
+    it("keeps the earlier corrections on record, up to the last ten", async () => {
+      const earlier = Array.from({ length: 10 }, (_, i) => ({
+        at: `old-${i}`,
+      }));
+      mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+      compareModel.invoke.mockResolvedValue(
+        conflict({ new_title: "Office hardware status, March" }),
+      );
+      const { updateMock } = memoryWith([
+        hardwareNote({ custom_metadata: { corrections: earlier, kept: true } }),
+      ]);
+
+      await run();
+
+      const update = written(updateMock);
+      const record = update.properties.custom_metadata.corrections;
+      expect(record).toHaveLength(10);
+      expect(record[0]).toEqual({ at: "old-1" });
+      expect(record[9]).toEqual(
+        expect.objectContaining({
+          replaced: STALE,
+          replaced_title: "Office hardware status",
+        }),
+      );
+      expect(update.properties.title).toBe("Office hardware status, March");
+      // The note's other metadata is written back as it was.
+      expect(update.properties.custom_metadata).toEqual(
+        expect.objectContaining({ kept: true }),
+      );
+    });
+
+    it("does not store a learning that restates a note, and leaves the note alone", async () => {
+      mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+      compareModel.invoke.mockResolvedValue(
+        verdicts({ pair: "1", verdict: "same" }),
+      );
+      const { updateMock, retrieveMock, storeMock } = memoryWith([
+        hardwareNote(),
+      ]);
+      const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+
+      await run();
+
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(retrieveMock).not.toHaveBeenCalled();
+      expect(storeMock).not.toHaveBeenCalled();
+      expect(loggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reason: "restates-note",
+          matchedId: "conv_hw",
+        }),
+        "[KnowledgeFormation] Skipped learning",
+      );
+      loggerInfo.mockRestore();
+    });
+
+    it.each([
+      ["what a participant said", { ...REPAIR, basis: "reported" }, undefined],
+      [
+        "a learning with no stated basis",
+        { ...REPAIR, basis: undefined },
+        undefined,
+      ],
+      [
+        "a run that used no tool",
+        REPAIR,
+        [
+          new HumanMessage("Is printer B7 working?"),
+          new AIMessage("Let me think."),
+          new AIMessage("It was repaired on March 3."),
+        ],
+      ],
+    ])(
+      "never corrects a note on %s; the learning is stored beside it",
+      async (_name, learning, messages) => {
+        mockModel.invoke.mockResolvedValue(extractionResponse(learning));
+        compareModel.invoke.mockResolvedValue(conflict());
+        const { updateMock, retrieveMock, storeMock } = memoryWith([
+          hardwareNote(),
+        ]);
+        const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+
+        await run({ messages });
+
+        expect(updateMock).not.toHaveBeenCalled();
+        expect(retrieveMock).not.toHaveBeenCalled();
+        expect(storeMock).toHaveBeenCalledTimes(1);
+        expect(loggerInfo).toHaveBeenCalledWith(
+          expect.objectContaining({
+            entityId: "conv_hw",
+            reason: "not-observed",
+          }),
+          "[KnowledgeFormation] Correction skipped",
+        );
+        loggerInfo.mockRestore();
+      },
+    );
+
+    it("never compares, reads or updates a component version or a note that is out of use", async () => {
+      mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+      compareModel.invoke.mockResolvedValue(conflict());
+      const { updateMock, retrieveMock, storeMock } = memoryWith([
+        hardwareNote({ entity_type: "component_version" }),
+        { ...hardwareNote({ status: "archived" }), id: "conv_old" },
+        { ...hardwareNote({ status: "merged" }), id: "conv_merged" },
+      ]);
+
+      await run();
+
+      expect(compareModel.invoke).not.toHaveBeenCalled();
+      expect(retrieveMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(storeMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["archived", { status: "archived" }, "inactive"],
+      [
+        "a component version",
+        { entity_type: "component_version" },
+        "protected-type",
+      ],
+    ])(
+      "leaves a note alone when a fresh read shows it is %s",
+      async (_name, meta, reason) => {
+        mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+        compareModel.invoke.mockResolvedValue(conflict());
+        const { updateMock, retrieveMock } = memoryWith(
+          [hardwareNote()],
+          [hardwareNote(meta)],
+        );
+        const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+
+        await run();
+
+        expect(retrieveMock).toHaveBeenCalledTimes(1);
+        expect(updateMock).not.toHaveBeenCalled();
+        expect(loggerInfo).toHaveBeenCalledWith(
+          expect.objectContaining({ entityId: "conv_hw", reason }),
+          "[KnowledgeFormation] Correction skipped",
+        );
+        loggerInfo.mockRestore();
+      },
+    );
+
+    it.each([
+      [
+        "is not in the note",
+        "Printer B7 is on fire.",
+        HARDWARE_NOTE,
+        "quote-not-found",
+      ],
+      [
+        "is in the note twice",
+        STALE,
+        `${HARDWARE_NOTE}\n\n${STALE}`,
+        "quote-ambiguous",
+      ],
+    ])(
+      "changes nothing when the quoted passage %s; the learning is stored",
+      async (_name, oldText, content, reason) => {
+        mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+        compareModel.invoke.mockResolvedValue(conflict({ old_text: oldText }));
+        const { updateMock, storeMock } = memoryWith([
+          storedNote("conv_hw", "Office hardware status", content),
+        ]);
+        const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+
+        await run();
+
+        expect(updateMock).not.toHaveBeenCalled();
+        expect(storeMock).toHaveBeenCalledTimes(1);
+        expect(loggerInfo).toHaveBeenCalledWith(
+          expect.objectContaining({ entityId: "conv_hw", reason }),
+          "[KnowledgeFormation] Correction skipped",
+        );
+        loggerInfo.mockRestore();
+      },
+    );
+
+    it("does not compare a note that shares only a date with the learning", async () => {
+      mockModel.invoke.mockResolvedValue(
+        extractionResponse({
+          title: "Order 4821 shipped on 2026-03-04",
+          content: "Order 4821 left the warehouse on 2026-03-04.",
+          basis: "observed",
+        }),
+      );
+      compareModel.invoke.mockResolvedValue(verdicts());
+      memoryWith([
+        storedNote(
+          "conv_rota",
+          "Lunch rota",
+          "The rota changed on 2026-03-04; lunch requests close at 10.",
+        ),
+        storedNote(
+          "conv_orders",
+          "Supplier orders",
+          "Order 4821 is waiting for stock.",
+        ),
+      ]);
+
+      await run();
+
+      expect(comparePrompt()).toContain("Stored note: Supplier orders");
+      expect(comparePrompt()).not.toContain("Lunch rota");
+    });
+
+    it("corrects at most eight notes in one run, from at most twelve pairs shared across the learnings", async () => {
+      const notes = Array.from({ length: 5 }, (_, i) => ({
+        ...hardwareNote(),
+        id: `conv_hw${i}`,
+      }));
+      mockModel.invoke.mockResolvedValue({
+        content: JSON.stringify({
+          learnings: [1, 2, 3, 4].map((n) => ({
+            entity_type: "learning",
+            confidence: 0.9,
+            ...REPAIR,
+            content: `${REPAIR.content} Report ${n}.`,
+          })),
+        }),
+      });
+      // Four learnings with four notes each: twelve of the sixteen pairs go
+      // to the model, and it calls every one a conflict.
+      compareModel.invoke.mockResolvedValue(
+        verdicts(
+          ...Array.from({ length: 12 }, (_, i) => ({
+            pair: i + 1,
+            verdict: "conflict",
+            old_text: STALE,
+            new_text: FIXED,
+          })),
+        ),
+      );
+      const { updateMock } = memoryWith(notes);
+      const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+
+      await run();
+
+      expect(comparePrompt()).toContain("Pair 12");
+      expect(comparePrompt()).not.toContain("Pair 13");
+      // No learning uses the limit up: the last one still gets its closest
+      // note compared.
+      expect(comparePrompt().match(/Report 4\./g)).toHaveLength(1);
+      expect(updateMock).toHaveBeenCalledTimes(8);
+      expect(loggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: "over-limit" }),
+        "[KnowledgeFormation] Correction skipped",
+      );
+      loggerInfo.mockRestore();
+    });
+
+    it("behaves as before when the comparison fails: a duplicate is skipped, a new learning is stored", async () => {
+      mockModel.invoke.mockResolvedValue({
+        content: JSON.stringify({
+          learnings: [
+            {
+              entity_type: "learning",
+              confidence: 0.9,
+              ...REPAIR,
+              title: "office hardware STATUS",
+            },
+            { entity_type: "learning", confidence: 0.9, ...REPAIR },
+          ],
+        }),
+      });
+      compareModel.invoke.mockRejectedValue(new Error("model unavailable"));
+      const { updateMock, storeMock } = memoryWith([hardwareNote()]);
+      const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+      const loggerError = jest.spyOn(logger, "error").mockImplementation();
+
+      await run();
+
+      expect(compareModel.invoke).toHaveBeenCalledTimes(1);
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(storeMock).toHaveBeenCalledTimes(1);
+      expect(loggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: "same-title", matchedId: "conv_hw" }),
+        "[KnowledgeFormation] Skipped learning",
+      );
+      expect(loggerError).toHaveBeenCalledWith(
+        expect.objectContaining({ errorMessage: "model unavailable" }),
+        "[KnowledgeFormation] Comparison error",
+      );
+      loggerInfo.mockRestore();
+      loggerError.mockRestore();
+    });
+
+    it("skips a duplicate when the comparison gives no usable verdict for it", async () => {
+      mockModel.invoke.mockResolvedValue(
+        extractionResponse({ ...REPAIR, title: "Office hardware status" }),
+      );
+      compareModel.invoke.mockResolvedValue(
+        verdicts(
+          { pair: 7, verdict: "conflict", old_text: STALE, new_text: FIXED },
+          { pair: 1, verdict: "conflict" },
+          { verdict: "different" },
+        ),
+      );
+      const { updateMock, storeMock } = memoryWith([hardwareNote()]);
+
+      await run();
+
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(storeMock).not.toHaveBeenCalled();
+    });
+
+    it("stores a learning the duplicate check matched when the comparison says it differs", async () => {
+      mockModel.invoke.mockResolvedValue(
+        extractionResponse({ ...REPAIR, title: "Office hardware status" }),
+      );
+      compareModel.invoke.mockResolvedValue(
+        verdicts({ pair: 1, verdict: "different" }),
+      );
+      const { updateMock, storeMock } = memoryWith([hardwareNote()]);
+
+      await run();
+
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(storeMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("makes no comparison call when memory holds nothing on the subject", async () => {
+      mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+      const { storeMock } = memoryWith([
+        storedNote("conv_x", "Lunch rota", "Printer paper is ordered monthly."),
+      ]);
+
+      await run();
+
+      expect(compareModel.invoke).not.toHaveBeenCalled();
+      expect(storeMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not count a correction against the per-task limit", async () => {
+      mockModel.invoke.mockResolvedValue({
+        content: JSON.stringify({
+          learnings: [
+            { entity_type: "learning", confidence: 0.9, ...REPAIR },
+            {
+              entity_type: "learning",
+              confidence: 0.9,
+              title: "Visitor badges expire nightly",
+              content: "Visitor badges stop working at midnight.",
+            },
+          ],
+        }),
+      });
+      compareModel.invoke.mockResolvedValue(conflict());
+      const { updateMock, storeMock } = memoryWith([hardwareNote()]);
+
+      await run({ config: { maxLearningsPerTask: 1 } });
+
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      expect(storeMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports the comparison call's usage with the run's thread id", async () => {
+      mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+      compareModel.invoke.mockResolvedValue(verdicts());
+      memoryWith([hardwareNote()]);
+
+      await run();
+
+      const options = compareModel.invoke.mock.calls[0]![1] as {
+        callbacks: { name?: string; options?: { threadId?: string } }[];
+      };
+      expect(options.callbacks[0]?.name).toBe("usageEnvelopeCallbackHandler");
+      expect(options.callbacks[0]?.options?.threadId).toBe("t1");
+    });
+
+    it("compares on the extraction model when no other model is given", async () => {
+      mockModel.invoke
+        .mockResolvedValueOnce(extractionResponse(REPAIR))
+        .mockResolvedValueOnce(conflict());
+      const { updateMock } = memoryWith([hardwareNote()]);
+
+      await runOnce(
+        createKnowledgeFormationMiddleware({ model: mockModel as any }),
+        TASK_MESSAGES,
+      );
+
+      expect(mockModel.invoke).toHaveBeenCalledTimes(2);
+      expect(updateMock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1005,6 +1609,45 @@ describe("Knowledge Formation Middleware", () => {
       // The envelope and its fixed first line are not conversation.
       expect(prompt).not.toContain("room-message");
       expect(prompt).not.toContain("A member of this room");
+    });
+
+    it("gives the run's final answer more room than any other message", async () => {
+      mockModel.invoke.mockResolvedValue({
+        content: JSON.stringify({ learnings: [] }),
+      });
+      _setMemoryAdapterForTests(makeStubAdapter());
+
+      const early = `EARLY-START ${"e".repeat(700)} EARLY-END`;
+      const answer = `ANSWER-START ${"a".repeat(3000)} ANSWER-MIDDLE ${"b".repeat(4200)} ANSWER-END`;
+      const short = `SHORT-START ${"s".repeat(900)} SHORT-END`;
+
+      await runOnce(
+        createKnowledgeFormationMiddleware({ model: mockModel as any }),
+        [
+          new HumanMessage("Check the four things and report."),
+          new AIMessage(early),
+          new ToolMessage("ok", "tool_1"),
+          new AIMessage(answer),
+        ],
+      );
+      const long = extractionPrompt();
+      expect(long).toContain("EARLY-START");
+      expect(long).not.toContain("EARLY-END");
+      expect(long).toContain("ANSWER-START");
+      expect(long).toContain("ANSWER-END");
+      expect(long).not.toContain("ANSWER-MIDDLE");
+
+      mockModel.invoke.mockClear();
+      await runOnce(
+        createKnowledgeFormationMiddleware({ model: mockModel as any }),
+        [
+          new HumanMessage("Check and report."),
+          new ToolMessage("ok", "tool_1"),
+          new AIMessage(short),
+        ],
+      );
+      // An answer under the limit is handed over whole.
+      expect(extractionPrompt()).toContain("SHORT-END");
     });
 
     it("keeps an attached file's name and drops where it is stored", async () => {

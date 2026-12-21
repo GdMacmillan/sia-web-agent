@@ -588,6 +588,10 @@ export async function createDeepAgent<
     createSystemPromptCacheMiddleware({ modelId: orchestratorModel }),
     createKnowledgeFormationMiddleware({
       model: model as any,
+      // Comparing a learning with stored notes is a small, fixed-shape task:
+      // the small model does it. The middleware reports that call's usage
+      // itself, so the model is passed unwrapped.
+      reconcileModel: summarizationModel as any,
       agentType: name || "main",
     }),
     ...(interruptOn ? [humanInTheLoopMiddleware({ interruptOn })] : []),
