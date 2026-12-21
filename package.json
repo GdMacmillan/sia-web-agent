@@ -58,7 +58,7 @@
     "quickjs-emscripten-core": "^0.32.0",
     "safe-regex": "^2.1.1",
     "semver": "^7",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "unpdf": "2.2.3",
     "uuid": "14.0.3",
     "zod": "4.6.7"
