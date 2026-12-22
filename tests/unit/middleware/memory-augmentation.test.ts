@@ -61,9 +61,9 @@ function makeStubAdapter(
 const HIT = {
   id: "learn_1",
   properties: {
-    user_input: "[learning] NATS auth callout goes to the bare subject",
+    user_input: "[learning] retry wrapper must sit before usage reporting",
     agent_output: "body",
-    metadata: { context: "nats", tags: [] },
+    metadata: { context: "retry", tags: [] },
   },
 };
 
@@ -114,7 +114,7 @@ describe("createMemoryAugmentationMiddleware", () => {
 
     const { out, handler } = await run(
       mw,
-      request("grep", { pattern: "auth callout", path: "/repo" }),
+      request("grep", { pattern: "retry wrapper", path: "/repo" }),
     );
 
     expect(handler).toHaveBeenCalledTimes(1);
@@ -126,11 +126,11 @@ describe("createMemoryAugmentationMiddleware", () => {
     );
     expect(content.endsWith("</host-context>")).toBe(true);
     expect(content).toContain(
-      "[learning] NATS auth callout goes to the bare subject",
+      "[learning] retry wrapper must sit before usage reporting",
     );
     expect(content).toContain("Next:");
     expect(search).toHaveBeenCalledWith({
-      query: "auth callout",
+      query: "retry wrapper",
       limit: 5,
       threshold: 0.3,
     });
@@ -146,9 +146,9 @@ describe("createMemoryAugmentationMiddleware", () => {
 
     // Distinct queries on purpose — identical ones would be cache hits.
     for (const req of [
-      request("glob", { pattern: "src/**/auth*.ts", path: "/repo" }),
-      request("search", { pattern: "auth callout" }),
-      request("bash", { command: "rg 'callout subject' src" }),
+      request("glob", { pattern: "src/**/retry*.ts", path: "/repo" }),
+      request("search", { pattern: "retry wrapper" }),
+      request("bash", { command: "rg 'wrapper order' src" }),
     ]) {
       const { out } = await run(mw, req);
       expect((out as ToolMessage).content).toContain(MEMORY_OPEN);
@@ -189,11 +189,11 @@ describe("createMemoryAugmentationMiddleware", () => {
     const mw = createMemoryAugmentationMiddleware();
 
     const cmd = new Command({ update: { messages: [toolResult()] } });
-    const { out } = await run(mw, request("grep", { pattern: "auth callout" }), cmd);
+    const { out } = await run(mw, request("grep", { pattern: "retry wrapper" }), cmd);
     expect(out).toBe(cmd);
 
     const blocks = toolResult([{ type: "text", text: "x" }]);
-    const { out: out2 } = await run(mw, request("grep", { pattern: "auth callout" }), blocks);
+    const { out: out2 } = await run(mw, request("grep", { pattern: "retry wrapper" }), blocks);
     expect(out2).toBe(blocks);
     expect((out2 as ToolMessage).content).toEqual([{ type: "text", text: "x" }]);
   });
@@ -229,11 +229,11 @@ describe("createMemoryAugmentationMiddleware", () => {
     const mw = createMemoryAugmentationMiddleware();
 
     const a = toolResult();
-    const { out } = await run(mw, request("grep", { pattern: "auth callout" }), a);
+    const { out } = await run(mw, request("grep", { pattern: "retry wrapper" }), a);
     expect(out).toBe(a);
     expect(search).toHaveBeenCalledTimes(1);
 
-    await run(mw, request("grep", { pattern: "auth callout again" }));
+    await run(mw, request("grep", { pattern: "retry wrapper again" }));
     expect(search).toHaveBeenCalledTimes(1); // no retry: latched
   });
 
@@ -255,13 +255,13 @@ describe("createMemoryAugmentationMiddleware", () => {
 
     const byFlag = createMemoryAugmentationMiddleware({ enabled: false });
     const a = toolResult();
-    expect((await run(byFlag, request("grep", { pattern: "auth callout" }), a)).out).toBe(a);
+    expect((await run(byFlag, request("grep", { pattern: "retry wrapper" }), a)).out).toBe(a);
 
     process.env.MEMORY_AUGMENTATION_ENABLED = "false";
     resetConfig();
     const byEnv = createMemoryAugmentationMiddleware();
     const b = toolResult();
-    expect((await run(byEnv, request("grep", { pattern: "auth callout" }), b)).out).toBe(b);
+    expect((await run(byEnv, request("grep", { pattern: "retry wrapper" }), b)).out).toBe(b);
     expect(search).not.toHaveBeenCalled();
   });
 
@@ -272,7 +272,7 @@ describe("createMemoryAugmentationMiddleware", () => {
     const mw = createMemoryAugmentationMiddleware();
 
     const a = toolResult();
-    const first = await run(mw, request("grep", { pattern: "auth callout" }), a);
+    const first = await run(mw, request("grep", { pattern: "retry wrapper" }), a);
     expect(first.out).toBe(a);
     expect((first.out as ToolMessage).content).toBe("3 matches in 2 files");
 
@@ -293,7 +293,7 @@ describe("createMemoryAugmentationMiddleware", () => {
     const mw = createMemoryAugmentationMiddleware({ getAdapter });
     const a = toolResult();
     await expect(
-      run(mw, request("grep", { pattern: "auth callout" }), a),
+      run(mw, request("grep", { pattern: "retry wrapper" }), a),
     ).resolves.toMatchObject({ out: a });
   });
 });

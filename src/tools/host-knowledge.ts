@@ -1,16 +1,15 @@
 /**
  * Two read-only knowledge calls the agent makes through its host:
  *
- * - the **refusal record** — the platform's account of every refusal code
+ * - the **refusal record** — the host's account of every refusal code
  *   and outcome a keeper decision can meet, who says it and what to do;
  * - the **failure-modes catalogue** — what the agent's keeper wrote down
  *   about how this agent tends to fail.
  *
  * Both go over the host's service-call endpoint with the agent's own host
  * token (`docs/HOST_CONTRACT.md` §3.8). Neither is a write, and the agent
- * never says whose catalogue it wants: it sends an empty request and the
- * host fills in the caller from the token, so an agent can only ever read
- * its own.
+ * never says whose catalogue it wants. It sends an empty request; the caller
+ * is identified by its token.
  *
  * Every function here resolves — a failure is `{ unavailable }`, never a
  * throw — because callers use these to enrich work, never to gate it.
@@ -132,7 +131,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The platform's refusal record. Cached in-process by `version`; when the
+ * The host's refusal record. Cached in-process by `version`; when the
  * host cannot be read, the last copy seen is returned marked `cached`.
  */
 export async function readRefusalRecord(

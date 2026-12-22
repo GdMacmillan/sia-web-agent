@@ -6,7 +6,6 @@ description: |
   "extract from URL", "crawl website", or "what pages does this site have".
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "2.0.0"
 ---
 

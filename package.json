@@ -1,7 +1,7 @@
 {
   "name": "@sia-web/agent",
-  "version": "0.29.3",
-  "description": "SIA agent runtime — a LangGraph deep-agent with prompts, skills, and tool middleware. Extracted from sia-web.",
+  "version": "0.29.4",
+  "description": "SIA agent runtime — a LangGraph deep-agent with prompts, skills, and tool middleware.",
   "license": "MIT",
   "type": "module",
   "main": "dist/index.js",

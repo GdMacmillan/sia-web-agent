@@ -13,7 +13,7 @@
  * alongside the tools.
  */
 import type { IGraphMemoryAdapter } from "../vendor/svc-rpc/graph-memory/adapter-interface.js";
-import { SiadGraphMemoryAdapter } from "./siad-graph-memory-adapter.js";
+import { HostGraphMemoryAdapter } from "./host-graph-memory-adapter.js";
 import { getConfig } from "../config/index.js";
 
 let cachedAdapter: IGraphMemoryAdapter | null = null;
@@ -41,7 +41,7 @@ export function getMemoryAdapter(): IGraphMemoryAdapter {
     );
   }
 
-  cachedAdapter = new SiadGraphMemoryAdapter({ workspaceId });
+  cachedAdapter = new HostGraphMemoryAdapter({ workspaceId });
   return cachedAdapter;
 }
 

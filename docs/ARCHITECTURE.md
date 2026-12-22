@@ -318,7 +318,7 @@ returns a structured Result carrying either data or a recoverable
 | `grep(pattern, path?, glob?)` | `GrepResult` `{ matches?, error? }` | renamed from `grepRaw` |
 | `glob(pattern, path?)` | `GlobResult` `{ files?, error? }` | renamed from `globInfo` |
 | `write` / `edit` | `WriteResult` / `EditResult` | unchanged |
-| `delete?(path)` | `DeleteResult` `{ path?, error? }` | **optional**; implemented on `FilesystemBackend` + `StateBackend`/`StoreBackend`, omitted on `RemoteBackend` until siad supports it |
+| `delete?(path)` | `DeleteResult` `{ path?, error? }` | **optional**; implemented on `FilesystemBackend` + `StateBackend`/`StoreBackend`, omitted on `RemoteBackend` until the host supports it |
 
 `FileData` is now a union `FileDataV1 | FileDataV2` — v1 (`content: string[]`)
 is what state/store persist and the LangGraph state schema validates; v2
@@ -525,18 +525,14 @@ Full env reference: [`ENVIRONMENT.md`](./ENVIRONMENT.md).
 The agent does not read any DB or message bus. Everything reaches it
 through env at spawn time.
 
-## Integration with sia-web
+## Running under a host
 
-`sia-web` is the reference host implementation: a TypeScript daemon
-(`siad`) on user-managed hardware spawns the agent as a child process,
-stamps the env vars described in [`HOST_CONTRACT.md`](./HOST_CONTRACT.md),
-and listens for usage events on a loopback HTTP endpoint. siad
-republishes those events onto NATS for a separate web service to
-compute cost host-side.
+A host spawns the agent as a child process, stamps the env vars described in
+[`HOST_CONTRACT.md`](./HOST_CONTRACT.md), and may accept usage events on an
+HTTP endpoint.
 
-From the agent's perspective, none of that exists. The agent sees env
-vars and one URL. Run it standalone, run it under a different host, or
-run it inside sia-web — the runtime is identical.
+From the agent's perspective, that is all there is: env vars and a few URLs.
+Run it standalone or under any host; the runtime is identical.
 
 What the agent depends on from the host:
 

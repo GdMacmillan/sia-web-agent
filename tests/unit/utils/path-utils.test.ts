@@ -13,7 +13,6 @@ import {
   resolveProjectPath,
   getRelativeProjectPath,
   findProjectRootByMarker,
-  findProjectRootByName,
   findProjectRootFromModule,
   clearProjectRootCache,
   getPathDiagnostics,
@@ -124,11 +123,11 @@ describe("Path Utilities", () => {
     });
 
     it("should handle nested paths", () => {
-      const relative = "packages/agent/src/index.ts";
+      const relative = "lib/sub/src/index.ts";
       const resolved = resolveProjectPath(relative);
 
-      expect(resolved).toContain("packages");
-      expect(resolved).toContain("agent");
+      expect(resolved).toContain("lib");
+      expect(resolved).toContain("sub");
       expect(resolved).toContain("src");
     });
   });
@@ -155,11 +154,11 @@ describe("Path Utilities", () => {
       const projectRoot = getProjectRoot();
       const absolute = path.join(
         projectRoot,
-        "packages/agent/src/utils/path-utils.ts",
+        "lib/sub/src/utils/path-utils.ts",
       );
       const relative = getRelativeProjectPath(absolute);
 
-      expect(relative).toBe("packages/agent/src/utils/path-utils.ts");
+      expect(relative).toBe("lib/sub/src/utils/path-utils.ts");
     });
   });
 
@@ -186,7 +185,7 @@ describe("Path Utilities", () => {
 
     it("should walk up directory tree to find marker", () => {
       const projectRoot = getProjectRoot();
-      const nestedPath = path.join(projectRoot, "packages", "agent", "src");
+      const nestedPath = path.join(projectRoot, "lib", "sub", "src");
       const root = findProjectRootByMarker(nestedPath);
 
       expect(root).toBe(projectRoot);
@@ -201,26 +200,6 @@ describe("Path Utilities", () => {
       );
 
       expect(hasPriority).toBe(true);
-    });
-  });
-
-  describe("findProjectRootByName", () => {
-    it("should return null when the legacy 'self-improving-agent' directory name is not present", () => {
-      // This fallback strategy only matches the original monorepo directory name.
-      // In the standalone @sia-web/agent repo it is expected to return null.
-      const root = findProjectRootByName(process.cwd());
-
-      expect(root).toBeNull();
-    });
-
-    it("should return null if directory not found", () => {
-      const root = findProjectRootByName("/usr/bin");
-
-      expect(root).toBeNull();
-    });
-
-    it("should walk up the tree without throwing", () => {
-      expect(() => findProjectRootByName(process.cwd())).not.toThrow();
     });
   });
 
@@ -285,7 +264,6 @@ describe("Path Utilities", () => {
         "monorepo (package.json with workspaces)",
         "git repository (.git directory)",
         "project marker (langgraph.json or CLAUDE.md)",
-        "directory name (self-improving-agent)",
         "fallback (process.cwd)",
       ];
       expect(validStrategies).toContain(diag.detectionStrategy);
@@ -333,17 +311,15 @@ describe("Path Utilities", () => {
 
       // Standalone repo has no `workspaces` field, so the monorepo strategy is
       // skipped and detection falls through to the `.git` directory marker.
-      expect(diag.detectionStrategy).toBe(
-        "git repository (.git directory)",
-      );
+      expect(diag.detectionStrategy).toBe("git repository (.git directory)");
     });
 
     it("should resolve to the repo root, not a nested package path", () => {
       const root = getProjectRoot();
 
       // Standalone layout: src/ and prompts/ live directly under the root,
-      // and there is no nested packages/agent path to confuse the resolver.
-      expect(root.endsWith("packages/agent")).toBe(false);
+      // and there is no nested lib/sub path to confuse the resolver.
+      expect(root.endsWith("lib/sub")).toBe(false);
       expect(fs.existsSync(path.join(root, "src"))).toBe(true);
       expect(fs.existsSync(path.join(root, "prompts"))).toBe(true);
     });
@@ -366,7 +342,7 @@ describe("Path Utilities", () => {
     it("should resolve to a path containing sia-web-agent", () => {
       const root = getProjectRoot();
       expect(root.includes("sia-web-agent")).toBe(true);
-      expect(root.endsWith("packages/agent")).toBe(false);
+      expect(root.endsWith("lib/sub")).toBe(false);
     });
 
     it("should not double-prepend project root to paths", () => {
@@ -404,12 +380,12 @@ describe("Path Utilities", () => {
     });
 
     it("should handle paths with . and ..", () => {
-      const relative = "packages/agent/../web";
+      const relative = "lib/sub/../other";
       const resolved = resolveProjectPath(relative);
 
       // Should resolve the .. correctly
-      expect(resolved).toContain("packages");
-      expect(resolved).toContain("web");
+      expect(resolved).toContain("lib");
+      expect(resolved).toContain("other");
     });
 
     it("should handle absolute paths unchanged", () => {
@@ -443,11 +419,11 @@ describe("Path Utilities", () => {
     });
 
     it("should handle complex nested paths", () => {
-      const relative = "packages/agent/tests/unit/utils/path-utils.test.ts";
+      const relative = "lib/sub/tests/unit/utils/path-utils.test.ts";
       const absolute = resolveProjectPath(relative);
 
-      expect(absolute).toContain("packages");
-      expect(absolute).toContain("agent");
+      expect(absolute).toContain("lib");
+      expect(absolute).toContain("sub");
       expect(absolute).toContain("tests");
       expect(path.isAbsolute(absolute)).toBe(true);
     });

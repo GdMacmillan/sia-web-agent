@@ -631,7 +631,7 @@ the agent's own server and starts a run in it.
 
 **Host-managed root only.** A new version is written under
 `SIA_COMPONENTS_DIR`, never under the seed root shipped with the source
-tree (the host re-stages that tree, and anything written there would run
+tree (a host may replace that tree, and anything written there would run
 unreviewed until it did). With no host-managed root configured,
 `prepare_component_version` and `create_component` refuse; there is
 nowhere to write.
@@ -801,8 +801,7 @@ do. The host **pushes** it to `POST /components/outcome` on the agent's own
 server (`HOST_CONTRACT.md` §3.6), and the agent **polls** for it: the
 `lineageReconciler` starts after assembly with every version under the
 host-managed root this agent produced whose entity is still a `candidate`,
-reads the host's `GET /status` every 3 s for up to 120 s (a swap's health
-wait) and settles from `lastOutcome` (`activated` → `converged`, `reverted`,
+reads the host's `GET /status` every 3 s for up to 120 s and settles from `lastOutcome` (`activated` → `converged`, `reverted`,
 `failed`, `removed` → `removed`). A version the host no longer lists as
 candidate or active falls into one of three buckets, none of which is a
 verdict from anyone but this side:
@@ -862,7 +861,7 @@ failure is logged and dropped.
 system-role briefing ahead of the task (`src/components/self-task-briefing.ts`):
 up to eight of this agent's own versions, newest first, each with its
 outcome, need and keeper's reason; the failure-modes notes the keeper
-wrote about this agent; and the platform's refusal record, capped at
+wrote about this agent; and the host's refusal record, capped at
 16,000 characters (both host reads, `HOST_CONTRACT.md` §3.8). The parts are
 gathered in parallel under a 3 s budget; a part that fails is described as
 unreadable or left out, there is no briefing when no part has anything to
@@ -1106,7 +1105,7 @@ instead. A root holding only staged versions (a candidate) is passed
 over. A served skill's body is prefixed with the version and directory it
 came from, so the agent reads the skill's supporting files from there.
 Prompts and the skills list are read once per process; a skill's body is
-resolved on each load. The host restarts the agent when it activates a
+resolved on each load. A host is expected to restart the agent when it activates a
 version, so in practice a new version governs from the next restart.
 
 ### The built-in contract
@@ -1158,11 +1157,11 @@ Nothing in the agent refuses a direct edit; it is made visible instead.
 
 | Direct edit | Effect |
 | --- | --- |
-| `prompts/<role>.md` or `skills/<dir>/…` with an activated host version of that component | Does not govern; the host version shadows it. The host reports it as source drift. |
-| The same file with no activated host version (every component until its first accept) | Still governs: a prompt at the next restart, a skill body on its next load, the skills list at the next restart. Reported as drift. |
+| `prompts/<role>.md` or `skills/<dir>/…` with an activated host version of that component | Does not govern; the host version shadows it. A host may report it as source drift. |
+| The same file with no activated host version (every component until its first accept) | Still governs: a prompt at the next restart, a skill body on its next load, the skills list at the next restart. A host may report it as drift. |
 | An activated version's own files under a component root | Governs at the next restart if it still passes the built-in contract. Not reported as drift, which covers the source tree only. The same gap as code components. |
 | A hand-written `current` pointer under a component root | Governs at the next restart with no keeper decision. The same gap as code components. |
-| `src/` | Governs at the next restart; reported as drift. Agent code is never the trust boundary. |
+| `src/` | Governs at the next restart; a host may report it as drift. Agent code is never the trust boundary. |
 
 The prompts tell the agent the sanctioned path and that a direct edit is
 reported to its keeper. Closing the remaining gaps is the host's job, by

@@ -13,7 +13,6 @@ export {
   getRelativeProjectPath,
   findProjectRootByMarker,
   findProjectRootFromModule,
-  findProjectRootByName,
   clearProjectRootCache,
   getPathDiagnostics,
 } from "./utils/path-utils.js";

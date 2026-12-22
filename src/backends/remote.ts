@@ -1,7 +1,7 @@
 /**
- * RemoteBackend: Proxy file operations to a remote siad daemon over HTTP.
+ * RemoteBackend: Proxy file operations to a remote host's file endpoints over HTTP.
  *
- * Implements BackendProtocol for file access on remote machines via siad.
+ * Implements BackendProtocol for file access on remote machines.
  */
 
 import { mkdir, writeFile } from "fs/promises";
@@ -24,7 +24,7 @@ import { LRUCache, type CacheStats } from "../utils/lru-cache.js";
 const REMOTE_TIMEOUT_MS = 30_000;
 
 export interface RemoteBackendConfig {
-  /** Base URL of the remote siad daemon, e.g. "http://198.51.100.111:7700" */
+  /** Base URL of the remote host, e.g. "http://198.51.100.111:7700" */
   baseUrl: string;
   /** Node ID for error messages */
   nodeId: string;

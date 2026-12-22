@@ -100,8 +100,8 @@ export interface ComponentDeps {
    */
   host: ComponentHost;
   /**
-   * Report what a paid call cost, so the host can record it beside the
-   * agent's token usage. Best-effort: never throws. Since SDK 1.3.0.
+   * Report what a paid call cost, beside the agent's token usage.
+   * Best-effort: never throws. Since SDK 1.3.0.
    */
   usage: ComponentUsage;
   internals: ComponentInternals;

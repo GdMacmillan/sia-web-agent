@@ -1,5 +1,5 @@
 /**
- * Usage-envelope callback handler tests (AGI-312).
+ * Usage-envelope callback handler tests.
  *
  * A fake LLMResult carrying an AIMessage with usage_metadata is fed to
  * handleLLMEnd; we assert exactly one raw-envelope POST fires through the

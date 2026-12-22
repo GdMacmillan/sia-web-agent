@@ -261,8 +261,8 @@ describe("Query Decomposition", () => {
       expect(result.subQueries).toContain("error handling strategies");
       expect(cached).toBe(false);
 
-      // AGI-312: the usage-envelope callback handler is attached so this
-      // side-channel call emits a raw usage row.
+      // The usage-envelope callback handler is attached so this
+      // side-channel call emits a raw usage envelope.
       const config0 = mockInvoke.mock.calls[0]?.[1] as
         | { callbacks?: Array<{ name?: string }> }
         | undefined;

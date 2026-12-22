@@ -1,7 +1,7 @@
 /**
- * Raw usage-emit core (AGI-312).
+ * Raw usage-emit core.
  *
- * Extracted from usage-events.ts so the same loopback POST contract can be
+ * Extracted from usage-events.ts so the same POST contract can be
  * reused from a callback handler (for bare `model.invoke()` sites that sit
  * outside the middleware stack). Behavior is identical to the middleware's
  * original inline implementation.
@@ -127,7 +127,7 @@ export interface UsageEnvelopeParams {
   kind?: string;
   /**
    * The cost in USD the provider reported for that call. Never set on a
-   * token event, whose cost the host computes from the token counts.
+   * token event, where the agent reports tokens, not cost.
    */
   reportedCostUsd?: number;
 }

@@ -7,7 +7,6 @@ description: |
   existing image.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.0.0"
 ---
 
@@ -32,8 +31,8 @@ editing still work.
 
 `generate_image({ prompt })` saves one image to a file and returns its path,
 type, pixel size, the model and what it cost. When the provider reports that
-cost, the tool also reports it to the host, which records it with the agent's
-other usage; you do not need to report it yourself. When the user asks what
+cost, the tool also reports it alongside the agent's other usage; you do not need
+to report it yourself. When the user asks what
 an image cost, quote the result.
 
 **Every call spends the user's money** (about a cent with the default model, a

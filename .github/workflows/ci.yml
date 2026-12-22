@@ -28,6 +28,12 @@ jobs:
             echo "$links"
             exit 1
           fi
+      # Rejects internal ticket references, deployed host names, private
+      # network addresses and project-specific names (stored as digests).
+      - name: Check public text (self-test)
+        run: node .github/scripts/check-public-text.mjs --self-test
+      - name: Check public text
+        run: node .github/scripts/check-public-text.mjs
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'

@@ -3,7 +3,7 @@
  *
  * Each tool is a thin `DynamicStructuredTool` shell around a handler
  * from `src/vendor/svc-rpc/graph-memory/tool-handlers.ts`. Calls go
- * through a workspace-bound {@link SiadGraphMemoryAdapter} that
+ * through a workspace-bound {@link HostGraphMemoryAdapter} that
  * delegates each verb to the host process; the LLM never sees
  * `workspace_id`.
  *
@@ -407,7 +407,7 @@ export const updateEntityStatusTool = new DynamicStructuredTool({
 export const updateEntityTool = new DynamicStructuredTool({
   name: "update_entity",
   description:
-    "Update fields of an existing entity, merge keys into its metadata, or link it to other entities. Keeps the last 3 versions. For a status-only change use update_entity_status.",
+    "Update fields of an existing entity, merge keys into its metadata, or link it to other entities. For a status-only change use update_entity_status.",
   schema: z.object({
     entity_id: z.string().describe("The ID of the entity to update"),
     title: z.string().optional().describe("New title"),
@@ -442,7 +442,7 @@ export const updateEntityTool = new DynamicStructuredTool({
     notes: z
       .string()
       .optional()
-      .describe("Why it changed (kept in version history)"),
+      .describe("Why it changed (recorded with the update)"),
   }),
   func: async (input) => {
     const result = await updateEntity(getAdapter(), input as UpdateEntityInput);

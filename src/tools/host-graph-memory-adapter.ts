@@ -1,16 +1,15 @@
 /**
  * Implements {@link IGraphMemoryAdapter} by calling the local host
  * process configured via `SIA_DAEMON_URL` + `SIA_DAEMON_TOKEN`. The
- * host is whatever process spawned the agent; it accepts the call and
- * dispatches to its graph-memory backend.
+ * host is whatever process spawned the agent; it answers graph-memory
+ * verbs on its service-call endpoint.
  *
- * The agent process holds no NATS connection and no workspace
+ * The agent process holds no connection to the memory store and no workspace
  * authority. The workspace id is bound at construction from runtime
  * config and threaded into every call — the LLM never supplies it.
  *
  * Failure handling is intentionally thin: this adapter surfaces a
- * plain `Error` on any non-success, leaving retry / breaker policy
- * to the host implementation.
+ * plain `Error` on any non-success; it does not retry.
  */
 import type { IGraphMemoryAdapter } from "../vendor/svc-rpc/graph-memory/adapter-interface.js";
 import {
@@ -53,18 +52,18 @@ const SERVICE_VERSION = "v1";
 const DEFAULT_DEADLINE_MS = 30_000;
 const DEFAULT_BASE_URL = "http://127.0.0.1:7700";
 
-export interface SiadGraphMemoryAdapterOptions {
+export interface HostGraphMemoryAdapterOptions {
   /** Workspace this adapter is bound to. Required. */
   workspaceId: string;
   /**
    * Base URL of the host process. Defaults to
    * `process.env.SIA_DAEMON_URL` or `http://127.0.0.1:7700`.
    */
-  siadUrl?: string;
+  hostUrl?: string;
   /**
    * Bearer token. Defaults to `process.env.SIA_DAEMON_TOKEN`.
    */
-  siadToken?: string;
+  hostToken?: string;
   /** Per-call deadline in ms. Defaults to 30000. */
   deadlineMs?: number;
   /** Test seam. Defaults to global `fetch`. */
@@ -73,29 +72,29 @@ export interface SiadGraphMemoryAdapterOptions {
   randomId?: () => string;
 }
 
-export class SiadGraphMemoryAdapter implements IGraphMemoryAdapter {
+export class HostGraphMemoryAdapter implements IGraphMemoryAdapter {
   readonly workspaceId: string;
-  private readonly siadUrl: string;
-  private readonly siadToken: string;
+  private readonly hostUrl: string;
+  private readonly hostToken: string;
   private readonly deadlineMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly randomId: () => string;
 
-  constructor(opts: SiadGraphMemoryAdapterOptions) {
+  constructor(opts: HostGraphMemoryAdapterOptions) {
     if (!opts.workspaceId) {
       throw new Error(
-        "SiadGraphMemoryAdapter requires a non-empty workspaceId. " +
+        "HostGraphMemoryAdapter requires a non-empty workspaceId. " +
           "It MUST come from runtime context (getConfig().runtime.workspaceId, " +
           "sourced from SIA_WORKSPACE_ID).",
       );
     }
     this.workspaceId = opts.workspaceId;
-    this.siadUrl = (
-      opts.siadUrl ??
+    this.hostUrl = (
+      opts.hostUrl ??
       process.env.SIA_DAEMON_URL ??
       DEFAULT_BASE_URL
     ).replace(/\/$/, "");
-    this.siadToken = opts.siadToken ?? process.env.SIA_DAEMON_TOKEN ?? "";
+    this.hostToken = opts.hostToken ?? process.env.SIA_DAEMON_TOKEN ?? "";
     this.deadlineMs = opts.deadlineMs ?? DEFAULT_DEADLINE_MS;
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.randomId =
@@ -107,9 +106,9 @@ export class SiadGraphMemoryAdapter implements IGraphMemoryAdapter {
         return `req-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
       });
 
-    if (!this.siadToken) {
+    if (!this.hostToken) {
       logger.warn(
-        "[SiadGraphMemoryAdapter] SIA_DAEMON_TOKEN is empty — graph-memory calls will be rejected by the host.",
+        "[HostGraphMemoryAdapter] SIA_DAEMON_TOKEN is empty — graph-memory calls will be rejected by the host.",
       );
     }
   }
@@ -158,10 +157,10 @@ export class SiadGraphMemoryAdapter implements IGraphMemoryAdapter {
   updateEntityStatus(
     req: EntitiesUpdateStatusRequest,
   ): Promise<EntitiesUpdateStatusResponse> {
-    return this.call<
-      EntitiesUpdateStatusRequest,
-      EntitiesUpdateStatusResponse
-    >("entities.update_status", req);
+    return this.call<EntitiesUpdateStatusRequest, EntitiesUpdateStatusResponse>(
+      "entities.update_status",
+      req,
+    );
   }
 
   updateEntity(req: EntitiesUpdateRequest): Promise<EntitiesUpdateResponse> {
@@ -210,14 +209,14 @@ export class SiadGraphMemoryAdapter implements IGraphMemoryAdapter {
   // ── Wire ──────────────────────────────────────────────────────────────
 
   private async call<TReq, TResp>(verb: string, payload: TReq): Promise<TResp> {
-    if (!this.siadToken) {
+    if (!this.hostToken) {
       throw new Error(
-        "SiadGraphMemoryAdapter: SIA_DAEMON_TOKEN is empty — cannot authenticate to the host",
+        "HostGraphMemoryAdapter: SIA_DAEMON_TOKEN is empty — cannot authenticate to the host",
       );
     }
     return callHostRpc<TReq, TResp>({
-      url: this.siadUrl,
-      token: this.siadToken,
+      url: this.hostUrl,
+      token: this.hostToken,
       workspaceId: this.workspaceId,
       service: SERVICE,
       serviceVersion: SERVICE_VERSION,
@@ -226,7 +225,7 @@ export class SiadGraphMemoryAdapter implements IGraphMemoryAdapter {
       verbHash: GRAPH_MEMORY_VERB_SCHEMA_HASHES[verb],
       payload,
       deadlineMs: this.deadlineMs,
-      errorPrefix: "SiadGraphMemoryAdapter",
+      errorPrefix: "HostGraphMemoryAdapter",
       fetchImpl: this.fetchImpl,
       randomId: this.randomId,
     });

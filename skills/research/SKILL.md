@@ -6,7 +6,6 @@ description: |
   Triggers on architecture, dependency, logic, pattern, comparison queries.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.0.0"
 ---
 

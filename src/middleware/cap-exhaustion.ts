@@ -2,8 +2,8 @@
  * Cap-exhaustion middleware.
  *
  * Detects a provider error that means the key cannot spend and surfaces it
- * as a `cap_exhausted` custom event, so the host can tell the person why the
- * run stopped without inventing a private side channel. The model error is
+ * as a `cap_exhausted` custom event, so a stream consumer can see why the run
+ * stopped. The model error is
  * re-thrown unchanged after the event dispatches, so the agent's normal
  * retry / abort paths still run.
  *
@@ -102,8 +102,8 @@ export function createCapExhaustionMiddleware(
     name: "capExhaustionMiddleware",
 
     wrapModelCall: async (request: any, handler: any) => {
-      // See cost-tracking-middleware for the rationale: `runtime.writer` is
-      // the only path that reaches `streamMode: "custom"` consumers.
+      // `runtime.writer` is the only path that reaches `streamMode: "custom"`
+      // consumers.
       const runtimeWriter = (
         request as { runtime?: { writer?: (chunk: unknown) => void } }
       )?.runtime?.writer;

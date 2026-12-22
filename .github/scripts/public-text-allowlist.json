@@ -1,0 +1,56 @@
+[
+  {
+    "path": "**",
+    "term": "platform name",
+    "lineIncludes": "@sia-web/agent",
+    "why": "The published package name of this repository."
+  },
+  {
+    "path": "**",
+    "term": "host daemon name",
+    "lineIncludes": "SIAD_EVENTS_URL",
+    "why": "Public environment variable name of the host contract."
+  },
+  {
+    "path": "**",
+    "term": "host daemon name",
+    "lineIncludes": "SIAD_LOCAL_TOKEN",
+    "why": "Public environment variable name of the host contract."
+  },
+  {
+    "path": "src/tools/log-tools.ts",
+    "term": "host daemon name",
+    "match": "siad",
+    "why": "Log source value that is part of the tool's public parameter schema."
+  },
+  {
+    "path": "tests/unit/tools/log-tools.test.ts",
+    "term": "host daemon name",
+    "match": "siad",
+    "why": "Exercises the public log source value."
+  },
+  {
+    "path": "tests/unit/components/lineage.test.ts",
+    "term": "host daemon name",
+    "match": "siad",
+    "why": "Asserts that a host-state directory name is not written into a component."
+  },
+  {
+    "path": "src/utils/path-utils.ts",
+    "term": "repo layout term",
+    "match": "monorepo",
+    "why": "Generic Yarn workspace-root detection helper and its wording."
+  },
+  {
+    "path": "tests/unit/utils/path-utils.test.ts",
+    "term": "repo layout term",
+    "match": "monorepo",
+    "why": "Tests the generic workspace-root detection strategy."
+  },
+  {
+    "path": "docs/UPDATE_WORKFLOW.md",
+    "term": "repo layout term",
+    "match": "monorepo",
+    "why": "Describes a restructure of an upstream public project."
+  }
+]

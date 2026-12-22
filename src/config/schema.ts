@@ -164,7 +164,7 @@ export interface MemoryAugmentationConfig {
    * tools (`grep`, `glob`, `search`, and `bash` invocations of
    * `rg`/`grep`/`find`). Default: true. Opt-out via
    * `MEMORY_AUGMENTATION_ENABLED=false`. Silently inactive when graph
-   * memory is not available (no workspace / no host daemon).
+   * memory is not available (no workspace / no host).
    */
   enabled: boolean;
   /** Hard ceiling on the lookup in ms (default: 500). A slow lookup yields no context. */
@@ -308,19 +308,19 @@ export interface RuntimeConfig {
    * agent derives it from its own `--port` argument, else `:2024`.
    */
   serverUrl: string | undefined;
-  /** Unique agent identifier (default: "self-improving-agent") */
+  /** Unique agent identifier (default: "sia-agent") */
   agentId: string;
   /** Human-friendly agent name (default: "Self-Improving Agent") */
   agentName: string;
   /**
-   * Workspace this agent is bound to (AGI-228).
+   * Workspace this agent is bound to.
    *
-   * Source: `SIA_WORKSPACE_ID` stamped by `install_node_daemon` (AGI-202).
-   * Every workspace-scoped tool (graph-memory + future svc-rpc surfaces)
+   * Source: `SIA_WORKSPACE_ID`, set in the agent's environment at launch.
+   * Every workspace-scoped tool (graph memory and later host services)
    * binds this once at construction; the LLM never sees it.
    *
-   * Undefined in standalone OSS / pre-tenancy modes — callers that
-   * require it (e.g. `SiadGraphMemoryAdapter`) must fail fast.
+   * Undefined in standalone mode. Callers that
+   * require it (e.g. `HostGraphMemoryAdapter`) must fail fast.
    */
   workspaceId: string | undefined;
   /**

@@ -6,7 +6,6 @@ description: |
   Triggers on renaming, migration, consistent changes across files.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.0.0"
 ---
 

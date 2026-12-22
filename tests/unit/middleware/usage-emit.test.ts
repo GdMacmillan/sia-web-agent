@@ -1,5 +1,5 @@
 /**
- * Usage-emit core tests (AGI-312).
+ * Usage-emit core tests.
  *
  * Covers emitUsageEnvelope (body shape, gate no-ops, error-swallow, optional
  * field forwarding) and extractUsageFromLLMResult (ChatGeneration path,
