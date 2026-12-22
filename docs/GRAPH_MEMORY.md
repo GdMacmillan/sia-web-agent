@@ -553,7 +553,9 @@ to know what another was told.
   that will still matter later (who or what something is, a decision, a
   date, something a participant reported). Small talk and routine operations
   are left out. A learning below `KNOWLEDGE_FORMATION_MIN_CONFIDENCE` is
-  dropped.
+  never stored as a new entity. The score says how durable and how worth
+  recalling a learning is, not whether it is true, so one the run saw for
+  itself may still correct a stored note (below).
 - **Duplicates.** A learning is skipped when an entity with the same title
   exists (compared ignoring case, punctuation and spacing), or when memory
   scores it at or above `KNOWLEDGE_FORMATION_DEDUP_THRESHOLD` against an
@@ -577,15 +579,26 @@ that says otherwise is about the same subject, so a duplicate check alone
 would drop it and keep the stale note. Instead, when a run's learning
 contradicts a stored note, the note is corrected in place.
 
+- **Which learnings are looked up.** Every learning that may be stored,
+  and, under the confidence bar, up to 5 more a run that the run saw for
+  itself. One of those can only correct a note: when it corrects nothing it
+  is skipped as `below-confidence`, exactly as if it had not been looked up.
+  A learning under the bar that rests on what someone said, or on the
+  agent's own reasoning, is not looked up at all.
 - **Which notes are compared.** For each learning: the note the duplicate
-  check matched, and every hit of the title search that has a passage on the
-  learning's subject. A passage is on the subject when it holds a third of
-  the distinctive words of the learning's title (two at least); issue
+  check matched, and each of the ten closest hits of the title search that
+  has a passage on the learning's subject. Hits that can never be corrected
+  (a `component_version`, a note that is `archived`, `forgotten` or
+  `merged`) are passed over and take none of the ten places; the search
+  itself is the same single request either way. A passage is on the subject
+  when it holds two of the learning's distinctive words, at least one of
+  them from its title. The number does not grow with the title, so a note
+  about one of the several things a long title names is still found. Order
   numbers, versions and other tokens with a digit from the learning's body
-  count as well, and dates do not. At most 4 notes for one learning and 12
-  pairs in a run, each learning's closest note first. A long note is shown
-  as its matching passages only (1,200 characters at most), so a note that
-  holds many facts is judged on the ones that matter.
+  count as words too, and dates do not. At most 4 notes for one learning
+  and 12 pairs in a run, each learning's closest note first. A long note is
+  shown as its matching passages only (1,200 characters at most), so a note
+  that holds many facts is judged on the ones that matter.
 - **The comparison.** One model call for the whole run, on the small model
   that summarization uses, and only when some learning has a note to be
   compared with. For each pair it answers `same` (the learning adds
@@ -621,7 +634,10 @@ contradicts a stored note, the note is corrected in place.
   the extraction call, and only when the answer is longer than 600
   characters. The comparison call is made only when there is a pair. A pair
   is about 250 input tokens on typical notes and 550 at most, so the call is
-  at most about 6,500 input tokens, on the small model.
+  at most about 6,500 input tokens, on the small model. A learning under
+  the confidence bar that is looked up costs two requests to memory (the
+  search and the score) and no model call of its own: its pairs join the
+  same comparison call, inside the same 12.
 - **Limits.**
   - A correction is as good as the run's own report of what it saw. The
     `corrections` record makes it reversible by hand, not automatically.
@@ -630,10 +646,11 @@ contradicts a stored note, the note is corrected in place.
   - Memory builds a note's topic vectors when it is stored, so semantic
     search keeps matching a corrected note on its old topics. What comes
     back is the corrected text.
-  - A stale claim in a passage that shares too few words with the learning
-    is not found, and one comparison replaces one passage: a note that
-    states the same stale claim in two places is corrected one place at a
-    time.
+  - A stale claim in a passage that shares fewer than two words with the
+    learning is not found, and neither is a note the title search does not
+    return: a learning whose title words the note does not use will miss
+    it. One comparison replaces one passage: a note that states the same
+    stale claim in two places is corrected one place at a time.
 - **Logs.** `Corrected note` (the note's id, the learning's title, the
   thread) and `Correction skipped` with a `reason`: `not-observed`,
   `quote-not-found`, `quote-ambiguous`, `inactive`, `protected-type`,
