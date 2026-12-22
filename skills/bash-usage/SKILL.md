@@ -1,10 +1,10 @@
 ---
 name: bash-usage
-description: Bash tool usage guidelines covering directory verification, path quoting, dedicated tool preferences, command parallelism, and working directory management.
+description: Bash tool usage guidelines covering directory verification, path quoting, dedicated tool preferences, command parallelism, working directory management, timeouts, and starting, stopping or restarting a process that keeps running, such as a server.
 license: MIT
 metadata:
   author: self-improving-agent
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Bash Tool Usage
@@ -16,6 +16,7 @@ Operational guidelines for using the bash tool effectively and safely.
 - Executing shell commands (git, npm, docker, yarn, etc.)
 - Running tests or build commands
 - System administration tasks
+- Starting, stopping or restarting a server or other process that keeps running
 
 ## Core Rule
 
@@ -60,18 +61,60 @@ Always prefer dedicated tools over bash commands:
 
 ## Working Directory
 
-Maintain your current working directory throughout the session:
+Each call starts a fresh shell in the same working directory, so a `cd` lasts for that call only.
 
-- Use absolute paths instead of `cd`
-- Only use `cd` if the user explicitly requests it
+- Prefer absolute paths
+- Use `cd <dir> && …` when a command must run from a directory, such as a server that serves its own folder
 
 **Good**: `pytest /foo/bar/tests`
-**Bad**: `cd /foo/bar && pytest tests`
 
-## Timeout and Background Execution
+## Timeouts and Output
 
-- Default timeout: 240000ms (4 minutes), max: 600000ms (10 minutes)
-- Use `run_in_background` for long-running commands you don't need to wait for
-- Monitor background command output using the bash tool as it becomes available
-- Never use `run_in_background` to run `sleep` — it returns immediately
+- Default timeout: 120000ms (2 minutes); pass `timeout` for up to 600000ms (10 minutes)
+- On macOS and Linux a call that times out is stopped along with everything it started in the background. To keep a process running past the call, start it as described under Processes That Keep Running
 - Output exceeding 30000 characters will be truncated
+
+## Processes That Keep Running
+
+A server, watcher or other long-running process you start is yours to stop. Each call is a fresh
+shell, so record its PID when you start it and stop it by that PID, not by searching for its name.
+
+Start it in the background with its output in a file, and save the PID:
+
+```sh
+cd /path/to/site && mkdir -p .run && (python3 server.py > .run/server.log 2>&1 & echo $! > .run/server.pid)
+```
+
+Stop it by that PID and wait until it has exited, since until then it may still hold its port:
+
+```sh
+pid=$(cat /path/to/site/.run/server.pid); kill "$pid"; while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+```
+
+To restart, run the stop and then the start. Neither matches by name, so they can share one call.
+A process that ignores `kill` keeps that loop waiting until the call times out; then use `kill -9`
+with the same PID.
+
+- **Redirect its output.** A background process still writing to the call's output keeps the call
+  waiting until its timeout, and the timeout stops the process. Read its log with `read_file`.
+- **Keep `.run/` with what you started**: in its folder, or beside it if the server publishes that
+  folder as it is. Not in the bash tool's working directory, which may be your own source tree and
+  is replaced when you are updated.
+- **Check a saved PID before you stop it.** Once the process has exited, or the machine has
+  restarted, the number can belong to something else: `ps -p "$pid" -o command=` shows what it is.
+- **A wrapper's PID is not the server's.** After `npm run dev &`, `$!` is npm's. Start the server
+  itself where you can, and after stopping a wrapper check that the port is free.
+- **Do not stop it with `pkill -f` or wait on it with `pgrep -f`.** They match every process whose
+  command line contains the pattern. On Linux that includes the shell running your command, so
+  `pkill -f server.py; python3 server.py …` kills itself before the restart, and
+  `until ! pgrep -f server.py; do sleep 1; done` never ends. `ps aux | grep server.py` finds the grep.
+  If you must match by name, bracket one letter (`pkill -f '[s]erver.py'`) and keep the plain name
+  out of that whole command, since the shell running it carries all of its text. A broad pattern
+  such as `node` or `python` also matches processes that are not yours.
+- **It outlives your run.** It keeps running after the call and the conversation end, until it
+  exits, is stopped or the machine restarts. Tell the user it is running, where its log is and how
+  to stop it. Making it start again after a reboot (a system service, a login item, a `@reboot` cron
+  entry) changes their machine beyond the task: propose it, and set it up only once they agree.
+
+These commands are for `sh` on macOS and Linux. On Windows the tool runs `cmd.exe`, where none of
+them exist.
