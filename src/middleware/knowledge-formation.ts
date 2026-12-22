@@ -155,6 +155,11 @@ would want to recall later.`;
 
 /** How many search hits the title comparison looks at. */
 const TITLE_MATCH_CANDIDATES = 10;
+/**
+ * Hits read from the one search a learning gets. Memory fetches this many to
+ * return the ten above, so reading them all sends the same request.
+ */
+const SEARCH_HITS = 40;
 
 /** Why a learning was judged to be stored already, or how far the check got. */
 type DuplicateVerdict =
@@ -195,7 +200,10 @@ const REPLACEMENT_CHARS = 1500;
 const CORRECTIONS_PER_RUN = 8;
 /** How many of its past corrections a note keeps a record of. */
 const CORRECTION_RECORDS = 10;
-/** Learnings past the per-task limit that may still correct a note. */
+/**
+ * Learnings past the per-task limit that may still correct a note, and,
+ * counted apart, learnings under the confidence bar that may.
+ */
 const EXTRA_LEARNINGS_CONSIDERED = 5;
 /** Tag added to a note when it is corrected. */
 const CORRECTED_TAG = "auto-corrected";
@@ -238,25 +246,22 @@ function distinctiveWords(text: string): Set<string> {
 /** Most id-like tokens of a learning's body that count toward its subject. */
 const SUBJECT_IDS = 20;
 
-/** What a learning is about, as words a stored passage can be matched on. */
-interface Subject {
-  words: Set<string>;
-  /** How many of the words a passage must hold to be about the subject. */
-  need: number;
-}
-
 /**
- * The subject of a learning: the distinctive words of its title, and the
- * id-like tokens of its body (an issue number, a version), which name a
- * subject more exactly than any word.
- *
- * A passage needs a third of the title's words, two at the least. Not more:
+ * How many of a subject's words a passage must hold to be about it. The
+ * number does not grow with the title: a title that names three things would
+ * then ask a note about one of them for words it has no reason to hold, and
  * the words that state what changed are, by the nature of a correction,
  * absent from the note that is out of date.
  */
-function subjectOf(learning: ExtractedLearning): Subject {
+const SUBJECT_WORDS_NEEDED = 2;
+
+/**
+ * The subject of a learning, as words a stored passage can be matched on:
+ * the distinctive words of its title, and the id-like tokens of its body (an
+ * order number, a version), which name a subject more exactly than any word.
+ */
+function subjectOf(learning: ExtractedLearning): Set<string> {
   const words = distinctiveWords(learning.title);
-  const need = Math.max(2, Math.ceil(words.size / 3));
   let ids = 0;
   for (const word of distinctiveWords(learning.content)) {
     if (ids >= SUBJECT_IDS) {
@@ -267,7 +272,7 @@ function subjectOf(learning: ExtractedLearning): Subject {
       ids++;
     }
   }
-  return { words, need };
+  return words;
 }
 
 /** Join pieces into groups no longer than a passage. */
@@ -322,14 +327,14 @@ function splitPassages(content: string): string[] {
  * passage of the note is about the learning's subject.
  *
  * A passage is about the subject when it holds at least one of the subject's
- * words and, counting the note's title with it, as many as the subject
- * needs. A long note is cut down to those passages, so a note that
+ * words and, counting the note's title with it, at least two. A long note is
+ * cut down to those passages, so a note that
  * holds many facts is judged on the ones that matter and costs the same as a
  * short one. `always` returns the closest passages even when none qualifies.
  */
 function excerptFor(
   note: { title: string; content: string },
-  subject: Subject,
+  subject: Set<string>,
   always: boolean,
 ): { excerpt: string; score: number } | null {
   const inTitle = distinctiveWords(note.title);
@@ -338,7 +343,7 @@ function excerptFor(
     let own = 0;
     let total = 0;
     let ids = 0;
-    for (const word of subject.words) {
+    for (const word of subject) {
       if (words.has(word)) {
         own++;
         total++;
@@ -351,7 +356,9 @@ function excerptFor(
     // ranking. It does not make a passage qualify any sooner.
     return { text, index, own, total, rank: total + ids };
   });
-  const about = scored.filter((p) => p.own >= 1 && p.total >= subject.need);
+  const about = scored.filter(
+    (p) => p.own >= 1 && p.total >= SUBJECT_WORDS_NEEDED,
+  );
   if (scored.length === 0 || (about.length === 0 && !always)) {
     return null;
   }
@@ -426,8 +433,10 @@ interface Related {
  * holds, and only a score at or above `threshold` counts.
  *
  * `candidates` are the notes worth a closer comparison: the duplicate, and
- * any search hit with a passage about the learning's subject. A note that is
- * out of use, or that records a component version, is never one.
+ * any of the closest search hits with a passage about the learning's subject.
+ * A note that is out of use, or that records a component version, is never
+ * one, and does not use up one of those places either: a search for the name
+ * of a tool returns mostly the records of its versions.
  *
  * Every failure resolves to "not a duplicate" with fewer candidates. Storing
  * the same thing twice can be merged later; a learning that is dropped is
@@ -444,12 +453,13 @@ async function findRelated(
     const wanted = normalizeTitle(learning.title);
     const found = await searchEntities(getMemoryAdapter(), {
       query: learning.title,
-      limit: TITLE_MATCH_CANDIDATES,
+      limit: SEARCH_HITS,
+      overfetch: false,
     });
     hits = found.entities ?? [];
-    const sameTitle = hits.find(
-      (entity) => normalizeTitle(entity.title) === wanted,
-    );
+    const sameTitle = hits
+      .slice(0, TITLE_MATCH_CANDIDATES)
+      .find((entity) => normalizeTitle(entity.title) === wanted);
     if (sameTitle) {
       verdict = {
         duplicate: true,
@@ -487,10 +497,13 @@ async function findRelated(
   }
 
   const matchedId = verdict.duplicate ? verdict.matchedId : undefined;
-  const notes = [...hits];
+  const notes = hits
+    .filter((note) => !uncorrectable(note))
+    .slice(0, TITLE_MATCH_CANDIDATES);
   if (matchedId && !notes.some((note) => note.id === matchedId)) {
-    const matched = await readNote(matchedId);
-    if (matched) {
+    const matched =
+      hits.find((note) => note.id === matchedId) ?? (await readNote(matchedId));
+    if (matched && !uncorrectable(matched)) {
       notes.push(matched);
     }
   }
@@ -498,9 +511,6 @@ async function findRelated(
   const subject = subjectOf(learning);
   const candidates: CandidateNote[] = [];
   for (const note of notes) {
-    if (uncorrectable(note)) {
-      continue;
-    }
     const duplicate = note.id === matchedId;
     const found = excerptFor(
       { title: note.title ?? "", content: note.content ?? "" },
@@ -1235,11 +1245,35 @@ async function processLearningsAsync(
     // already holds on the subject of each learning that is left.
     // A learning past the per-task limit is looked up now only when it could
     // correct a note; otherwise only if a slot turns out to be free.
+    //
+    // The confidence bar decides what becomes a new note, not what is true:
+    // the score says how durable a learning is. So a learning under the bar
+    // that the run saw for itself is still compared with what is stored. It
+    // can correct a note and nothing else: it is never stored.
     const considered: {
       learning: ExtractedLearning;
       title: string;
       related?: Related;
+      /** Under the confidence bar: may correct a note, is never stored. */
+      correctionOnly?: boolean;
     }[] = [];
+    const skipBelowConfidence = (
+      title: string,
+      learning: ExtractedLearning,
+    ): void => {
+      metrics.lowConfidenceSkipped++;
+      logger.info(
+        {
+          title,
+          reason: "below-confidence",
+          confidence: learning.confidence,
+          minConfidence: config.minConfidence,
+        },
+        "[KnowledgeFormation] Skipped learning",
+      );
+    };
+    let storable = 0;
+    let correctionOnly = 0;
     for (const learning of result.learnings) {
       const title =
         typeof learning?.title === "string" ? learning.title.trim() : "";
@@ -1274,22 +1308,23 @@ async function processLearningsAsync(
         continue;
       }
       if (!(learning.confidence >= config.minConfidence)) {
-        metrics.lowConfidenceSkipped++;
-        logger.info(
-          {
-            title,
-            reason: "below-confidence",
-            confidence: learning.confidence,
-            minConfidence: config.minConfidence,
-          },
-          "[KnowledgeFormation] Skipped learning",
-        );
+        if (
+          !observed(learning) ||
+          correctionOnly >= EXTRA_LEARNINGS_CONSIDERED
+        ) {
+          skipBelowConfidence(title, learning);
+          continue;
+        }
+        correctionOnly++;
+        considered.push({
+          learning,
+          title,
+          related: await findRelated(learning, config.deduplicationThreshold),
+          correctionOnly: true,
+        });
         continue;
       }
-      if (
-        considered.length >=
-        config.maxLearningsPerTask + EXTRA_LEARNINGS_CONSIDERED
-      ) {
+      if (storable >= config.maxLearningsPerTask + EXTRA_LEARNINGS_CONSIDERED) {
         metrics.lowConfidenceSkipped++;
         logger.info(
           { title, reason: "over-limit", limit: config.maxLearningsPerTask },
@@ -1299,7 +1334,8 @@ async function processLearningsAsync(
       }
 
       const lookUp =
-        considered.length < config.maxLearningsPerTask || observed(learning);
+        storable < config.maxLearningsPerTask || observed(learning);
+      storable++;
       considered.push({
         learning,
         title,
@@ -1379,6 +1415,10 @@ async function processLearningsAsync(
           { title, reason: "corrected-note", matchedId: correctedId },
           "[KnowledgeFormation] Skipped learning",
         );
+        continue;
+      }
+      if (item.correctionOnly) {
+        skipBelowConfidence(title, learning);
         continue;
       }
 

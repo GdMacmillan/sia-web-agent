@@ -1312,6 +1312,234 @@ describe("Knowledge Formation Middleware", () => {
       expect(storeMock).toHaveBeenCalledTimes(1);
     });
 
+    describe("a learning under the confidence bar", () => {
+      const UNSURE = { ...REPAIR, confidence: 0.6 };
+
+      it("corrects a note when the run saw it for itself, and is never stored", async () => {
+        mockModel.invoke.mockResolvedValue(extractionResponse(UNSURE));
+        compareModel.invoke.mockResolvedValue(conflict());
+        const { updateMock, storeMock } = memoryWith([hardwareNote()]);
+        const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+
+        await run();
+
+        expect(written(updateMock).nodeId).toBe("conv_hw");
+        expect(storeMock).not.toHaveBeenCalled();
+        expect(loggerInfo).toHaveBeenCalledWith(
+          expect.objectContaining({ reason: "corrected-note" }),
+          "[KnowledgeFormation] Skipped learning",
+        );
+        expect(loggerInfo).not.toHaveBeenCalledWith(
+          expect.objectContaining({ reason: "below-confidence" }),
+          "[KnowledgeFormation] Skipped learning",
+        );
+        loggerInfo.mockRestore();
+      });
+
+      it.each([
+        ["the comparison finds no conflict", [{ pair: 1, verdict: "different" }]],
+        ["the comparison says the note agrees", [{ pair: 1, verdict: "same" }]],
+        ["the comparison gives no verdict", []],
+      ])(
+        "is skipped as below the bar, and not stored, when %s",
+        async (_name, answers) => {
+          mockModel.invoke.mockResolvedValue(extractionResponse(UNSURE));
+          compareModel.invoke.mockResolvedValue(verdicts(...answers));
+          const { updateMock, storeMock } = memoryWith([hardwareNote()]);
+          const loggerInfo = jest.spyOn(logger, "info").mockImplementation();
+
+          await run();
+
+          expect(compareModel.invoke).toHaveBeenCalledTimes(1);
+          expect(updateMock).not.toHaveBeenCalled();
+          expect(storeMock).not.toHaveBeenCalled();
+          expect(loggerInfo).toHaveBeenCalledWith(
+            expect.objectContaining({
+              title: REPAIR.title,
+              reason: "below-confidence",
+              confidence: 0.6,
+            }),
+            "[KnowledgeFormation] Skipped learning",
+          );
+          loggerInfo.mockRestore();
+        },
+      );
+
+      it.each([["reported"], ["inferred"], [undefined]])(
+        "is not looked up when its basis is %s",
+        async (basis) => {
+          mockModel.invoke.mockResolvedValue(
+            extractionResponse({ ...UNSURE, basis }),
+          );
+          const searchMock = jest.fn(async () => emptySearchResponse());
+          const { storeMock } = memoryWith([hardwareNote()], undefined, {
+            searchEntities: searchMock as any,
+          });
+
+          await run();
+
+          expect(searchMock).not.toHaveBeenCalled();
+          expect(compareModel.invoke).not.toHaveBeenCalled();
+          expect(storeMock).not.toHaveBeenCalled();
+        },
+      );
+
+      it("is not looked up when the run used no tool", async () => {
+        mockModel.invoke.mockResolvedValue(extractionResponse(UNSURE));
+        const searchMock = jest.fn(async () => emptySearchResponse());
+        memoryWith([hardwareNote()], undefined, {
+          searchEntities: searchMock as any,
+        });
+
+        await run({
+          messages: [
+            new HumanMessage("Is printer B7 working?"),
+            new AIMessage("I believe it was repaired."),
+            new AIMessage("Yes, since March 3."),
+          ],
+        });
+
+        expect(searchMock).not.toHaveBeenCalled();
+        expect(compareModel.invoke).not.toHaveBeenCalled();
+      });
+
+      it("is looked up at most five times a run", async () => {
+        mockModel.invoke.mockResolvedValue({
+          content: JSON.stringify({
+            learnings: Array.from({ length: 7 }, (_, n) => ({
+              entity_type: "learning",
+              ...UNSURE,
+              content: `${REPAIR.content} Report ${n}.`,
+            })),
+          }),
+        });
+        const searchMock = jest.fn(async () => emptySearchResponse());
+        const { storeMock } = memoryWith([], [], {
+          searchEntities: searchMock as any,
+        });
+
+        await run();
+
+        expect(searchMock).toHaveBeenCalledTimes(5);
+        expect(storeMock).not.toHaveBeenCalled();
+      });
+
+      it("uses no slot of the per-task limit", async () => {
+        mockModel.invoke.mockResolvedValue({
+          content: JSON.stringify({
+            learnings: [
+              { entity_type: "learning", ...UNSURE },
+              {
+                entity_type: "learning",
+                confidence: 0.9,
+                title: "Visitor badges expire nightly",
+                content: "Visitor badges stop working at midnight.",
+              },
+            ],
+          }),
+        });
+        compareModel.invoke.mockResolvedValue(
+          verdicts({ pair: 1, verdict: "different" }),
+        );
+        const { storeMock } = memoryWith([hardwareNote()]);
+
+        await run({ config: { maxLearningsPerTask: 1 } });
+
+        expect(storeMock).toHaveBeenCalledTimes(1);
+        expect(storeMock.mock.calls[0]![0]).toEqual(
+          expect.objectContaining({
+            user_input: expect.stringContaining("Visitor badges"),
+          }),
+        );
+      });
+    });
+
+    it("compares a note about one of the several things a long title names", async () => {
+      mockModel.invoke.mockResolvedValue(
+        extractionResponse({
+          title:
+            "Kitchen refit, car park resurfacing and lift repair all finished in March",
+          content:
+            "The kitchen refit, the car park resurfacing and the lift repair were all signed off in March.",
+          basis: "observed",
+        }),
+      );
+      compareModel.invoke.mockResolvedValue(verdicts());
+      memoryWith([
+        storedNote(
+          "conv_works",
+          "Building works",
+          "The lift repair is waiting for a part from the maker.",
+        ),
+        storedNote(
+          "conv_fees",
+          "Parking fees",
+          "A day in the car costs the same as a week on the bus.",
+        ),
+      ]);
+
+      await run();
+
+      expect(comparePrompt()).toContain("Stored note: Building works");
+      expect(comparePrompt()).not.toContain("Parking fees");
+    });
+
+    describe("the search for stored notes", () => {
+      const versions = Array.from({ length: 10 }, (_, n) => ({
+        ...hardwareNote({ entity_type: "component_version" }),
+        id: `conv_version${n}`,
+      }));
+
+      it("looks past the component versions and the notes out of use that come first", async () => {
+        mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+        compareModel.invoke.mockResolvedValue(conflict());
+        const { updateMock, retrieveMock } = memoryWith([
+          ...versions,
+          { ...hardwareNote({ status: "archived" }), id: "conv_old" },
+          hardwareNote(),
+        ]);
+
+        await run();
+
+        expect(comparePrompt()).toContain("Pair 1");
+        expect(comparePrompt()).not.toContain("Pair 2");
+        expect(written(updateMock).nodeId).toBe("conv_hw");
+        expect(
+          new Set(retrieveMock.mock.calls.map(([req]) => req.nodeId)),
+        ).toEqual(new Set(["conv_hw"]));
+      });
+
+      it("reads the closest ten notes that can be corrected, and no more", async () => {
+        mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
+        memoryWith([
+          ...Array.from({ length: 10 }, (_, n) =>
+            storedNote(`conv_other${n}`, "Lunch rota", "Lunch is at noon."),
+          ),
+          hardwareNote(),
+        ]);
+
+        await run();
+
+        expect(compareModel.invoke).not.toHaveBeenCalled();
+      });
+
+      it("sends memory one request for a learning, the size it always was", async () => {
+        mockModel.invoke.mockResolvedValue(
+          extractionResponse({ ...REPAIR, confidence: 0.6 }),
+        );
+        const searchMock = jest.fn(async () => emptySearchResponse());
+        memoryWith([], [], { searchEntities: searchMock as any });
+
+        await run();
+
+        // Under the confidence bar nothing is stored, so the look-up is the
+        // only search of the run.
+        expect(searchMock.mock.calls).toEqual([
+          [{ query: REPAIR.title, threshold: 0.3, limit: 40 }],
+        ]);
+      });
+    });
+
     it("reports the comparison call's usage with the run's thread id", async () => {
       mockModel.invoke.mockResolvedValue(extractionResponse(REPAIR));
       compareModel.invoke.mockResolvedValue(verdicts());
