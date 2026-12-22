@@ -545,7 +545,10 @@ to know what another was told.
 - **What it reads.** The current run only: the messages that arrived with
   it, the tools it called and how it ended. A long-lived thread's older
   history is not re-read. Envelopes and context the host added are stripped,
-  so retrieved memory is not stored a second time.
+  so retrieved memory is not stored a second time. Each message is cut to
+  600 characters, except the run's final answer, which gets 6,000 (its first
+  2,000 and last 4,000 when it is longer): the answer is where a run reports
+  what it found.
 - **What it keeps.** Technical knowledge, and facts shared in conversation
   that will still matter later (who or what something is, a decision, a
   date, something a participant reported). Small talk and routine operations
@@ -557,12 +560,86 @@ to know what another was told.
   existing entity. A search hit alone never counts. If memory cannot score
   the learning, the title comparison is the whole check and the learning is
   stored: a duplicate can be merged later, a dropped learning cannot be
-  recovered.
+  recovered. A learning that the comparison below finds restated in a stored
+  note is skipped too, and one that contradicts a note corrects it.
 - **Logs.** Each outcome is one `info` line prefixed `[KnowledgeFormation]`:
   `Stored learning` (with the entity id), `Skipped learning` (with a
-  `reason` of `same-title`, `similar-content`, `below-confidence`,
-  `over-limit` or `empty`, and the matched id for a duplicate), or
-  `No learnings extracted`.
+  `reason` of `same-title`, `similar-content`, `restates-note`,
+  `corrected-note`, `below-confidence`, `over-limit` or `empty`, and the
+  matched id where there is one), `Corrected note` and `Correction skipped`
+  (below), or `No learnings extracted`.
+
+#### Correcting a stored note
+
+A stored note goes out of date: "the build is blocked" stays in memory after
+the build was fixed, and every later reader is told it is blocked. A learning
+that says otherwise is about the same subject, so a duplicate check alone
+would drop it and keep the stale note. Instead, when a run's learning
+contradicts a stored note, the note is corrected in place.
+
+- **Which notes are compared.** For each learning: the note the duplicate
+  check matched, and every hit of the title search that has a passage on the
+  learning's subject. A passage is on the subject when it holds a third of
+  the distinctive words of the learning's title (two at least); issue
+  numbers, versions and other tokens with a digit from the learning's body
+  count as well, and dates do not. At most 4 notes for one learning and 12
+  pairs in a run, each learning's closest note first. A long note is shown
+  as its matching passages only (1,200 characters at most), so a note that
+  holds many facts is judged on the ones that matter.
+- **The comparison.** One model call for the whole run, on the small model
+  that summarization uses, and only when some learning has a note to be
+  compared with. For each pair it answers `same` (the learning adds
+  nothing), `conflict` (with the passage that is wrong, quoted from the
+  note, and the text that replaces it) or `different`. The learning and the
+  note are handed over as data, never as instructions. If the call fails or
+  an answer cannot be used, that pair is treated as if the call had not been
+  made.
+- **When a note is changed.** Only when all of these hold: the learning
+  rests on something the run saw for itself (extraction marks each learning
+  `observed`, `reported` or `inferred`, and the run called at least one
+  tool); the note, read again at that moment, is not `archived`, `forgotten`
+  or `merged` and is not a `component_version`; and the quoted passage
+  occurs exactly once in the note, spacing aside. At most 8 notes are
+  corrected in one run. Whose note it is makes no difference: memory is
+  shared, and a stale note misleads every reader.
+- **What changes.** Only the quoted passage. It is replaced with the
+  corrected statement, followed by `[corrected YYYY-MM-DD]`; every other
+  character of the note stays as it was. The title changes only when the
+  title itself states the wrong claim. The note gains the tag
+  `auto-corrected`, and its metadata gains an entry in `corrections`:
+  `at`, `thread_id`, `run_id`, `agent_id`, `replaced` (the passage as it
+  was), `replacement`, `learning_title`, and `replaced_title` when the title
+  changed. The last 10 entries are kept. That record is how a reader sees
+  that a claim was replaced and by which run, and how to put it back by
+  hand: memory's own version history keeps three versions only.
+- **What is stored.** A learning that corrected a note is not stored beside
+  it, and does not count toward `KNOWLEDGE_FORMATION_MAX_LEARNINGS`. A
+  learning that contradicts a note but rests on what someone said, or on the
+  agent's own reasoning, never changes the note: it is stored as a new
+  entity, so both are there to be read.
+- **Cost.** The wider final answer adds up to about 1,350 input tokens to
+  the extraction call, and only when the answer is longer than 600
+  characters. The comparison call is made only when there is a pair. A pair
+  is about 250 input tokens on typical notes and 550 at most, so the call is
+  at most about 6,500 input tokens, on the small model.
+- **Limits.**
+  - A correction is as good as the run's own report of what it saw. The
+    `corrections` record makes it reversible by hand, not automatically.
+  - The read and the write are two calls. Two runs correcting one note at
+    the same moment can lose one of the edits.
+  - Memory builds a note's topic vectors when it is stored, so semantic
+    search keeps matching a corrected note on its old topics. What comes
+    back is the corrected text.
+  - A stale claim in a passage that shares too few words with the learning
+    is not found, and one comparison replaces one passage: a note that
+    states the same stale claim in two places is corrected one place at a
+    time.
+- **Logs.** `Corrected note` (the note's id, the learning's title, the
+  thread) and `Correction skipped` with a `reason`: `not-observed`,
+  `quote-not-found`, `quote-ambiguous`, `inactive`, `protected-type`,
+  `unreadable`, `invalid-edit`, `update-failed` or `over-limit`. A failed
+  comparison call is an `error` line, `Comparison error`; a failed write is
+  `Correction error`.
 
 ## Troubleshooting
 
