@@ -201,8 +201,16 @@ version that uses a newer SDK member raises the manifest's `sdk` range.
   component, made by `prepare_component_version`, keeps running that copy,
   because a host-managed root shadows the seed by name and a later
   `prepare_component_version` copies from that copy, not from the seed. The
-  new seed version reaches it only when the host removes that copy; until
-  then the agent may port the change into a version of its own.
+  new seed version governs only when the host activates it or removes that
+  copy. If the running version is an unchanged seed version, activating the
+  new one is all there is to do. If it is the agent's own, activating the
+  seed version drops the agent's changes, so the agent brings the seed's
+  change into a version of its own instead: `describe_component` says where
+  the seed versions are, and the `iterate-component` skill says how. The
+  parent stays the version it was copied from.
+- A version number does not tell a seed version from the agent's own: both
+  count up from the same start, so a host root may hold an unrelated version
+  under the new seed's number. Read seed versions from the source tree.
 
 ---
 
@@ -868,6 +876,8 @@ unreadable or left out, there is no briefing when no part has anything to
 say, and nothing about it can stop the self-task from starting. It lives in
 the thread's history, so the work can re-read it after summarisation, and
 it reaches the model as tagged context, never as a second system prompt.
+Its message id is always `self-task-briefing-<thread id>`, so a client can
+recognise it.
 
 **The situation message.** `situationContextMiddleware` (main stack only)
 adds one request-only `situation` context message near the end of every
@@ -1148,8 +1158,9 @@ A version prepared from the in-place seed carries a hidden `.seed-digest`
 file naming the seed's digest, carried forward to every version prepared
 after it. It is never part of the content, the contract or the diff. When
 the source tree's copy later changes, `describe_component` says the seed
-changed since the version's lineage was prepared from it, so the next
-version can be rebased on purpose rather than silently diverging.
+changed since the version's lineage was first prepared from it and names
+the two copies to compare. The digest is never updated, so the line stays
+after a version has brought the change in; that version's need says so.
 
 ### What a direct edit does
 

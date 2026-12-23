@@ -395,7 +395,7 @@ describe("start_self_task briefing", () => {
     const result = await tool.invoke({ task: "do it" }, config);
     expect(result).toMatch(/^Started self-task thread/);
     expect(runBody(captured).input.messages).toEqual([
-      { role: "system", content: "Briefing for agent-1" },
+      { role: "system", id: `self-task-briefing-${CHILD}`, content: "Briefing for agent-1" },
       { role: "user", content: `${SELF_TASK_PREAMBLE} do it` },
     ]);
   });

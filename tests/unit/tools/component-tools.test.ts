@@ -144,6 +144,71 @@ describe("component tools", () => {
       expect(text).toContain(`shadowed roots: ${seed}`);
     });
 
+    describe("the seed version, once a host copy wins", () => {
+      const describeHello = () =>
+        byName(createComponentTools({ projectRoot: project, componentsDir: host }), "describe_component").invoke({
+          name: "hello",
+        });
+      /** The source tree moves on to 0.2.0, keeping 0.1.0 beside it. */
+      const seedMovesOn = () =>
+        writeComponent(seed, "hello", "0.2.0", {
+          entry: SERVICE_ENTRY,
+          currentFile: true,
+          manifest: { lineage: { producedBy: "seed", parent: "hello@0.1.0" } },
+        });
+      const seedDir = (version: string) => path.join(seed, "hello", ".versions", version);
+
+      it("names the seed version, where it is, and every seed version shipped", async () => {
+        writeComponent(host, "hello", "0.1.1", {
+          entry: SERVICE_ENTRY,
+          currentFile: true,
+          manifest: { lineage: { producedBy: "agent-1", parent: "hello@0.1.0" } },
+        });
+        seedMovesOn();
+        const text = await describeHello();
+        expect(text).toContain("current version: 0.1.1");
+        expect(text).toContain(`seed version: 0.2.0 at ${seedDir("0.2.0")}`);
+        expect(text).toContain("seed versions shipped: 0.1.0, 0.2.0");
+        expect(text).not.toContain("nothing to bring across");
+      });
+
+      it("points at the source tree when the host has a version of its own at the same number", async () => {
+        writeComponent(host, "hello", "0.2.0", {
+          entry: `${SERVICE_ENTRY}\n// the agent's own\n`,
+          currentFile: true,
+          manifest: { lineage: { producedBy: "agent-1", parent: "hello@0.1.0" } },
+        });
+        seedMovesOn();
+        const text = await describeHello();
+        expect(text).toContain(`seed version: 0.2.0 at ${seedDir("0.2.0")}`);
+        expect(text).not.toContain("nothing to bring across");
+      });
+
+      it("says there is nothing to bring across when the running version is an untouched seed", async () => {
+        writeComponent(host, "hello", "0.1.0", {
+          entry: SERVICE_ENTRY,
+          currentFile: true,
+          manifest: { lineage: { producedBy: "seed" } },
+        });
+        expect(await describeHello()).not.toContain("nothing to bring across");
+        seedMovesOn();
+        const text = await describeHello();
+        expect(text).toContain(`seed version: 0.2.0 at ${seedDir("0.2.0")}`);
+        expect(text).toContain("0.1.0 is an unchanged seed version, so there is nothing to bring across");
+      });
+
+      it("adds no seed line when the source tree does not ship it, or its copy is the one running", async () => {
+        expect(await describeHello()).not.toContain("seed version:");
+        writeComponent(host, "grown", "0.1.0", { entry: SERVICE_ENTRY, currentFile: true });
+        const grown = await byName(
+          createComponentTools({ projectRoot: project, componentsDir: host }),
+          "describe_component",
+        ).invoke({ name: "grown" });
+        expect(grown).toContain("current version: 0.1.0");
+        expect(grown).not.toContain("seed version:");
+      });
+    });
+
     const egress = (status: number, body: unknown = {}) =>
       jest.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
