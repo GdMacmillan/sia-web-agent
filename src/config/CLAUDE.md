@@ -168,11 +168,7 @@ is not needed to see what was stored or skipped.
 | `TAVILY_API_KEY`  | (empty) | Tavily web search API key |
 | `TAVILY_BASE_URL` | (unset — uses Tavily's default endpoint) | Optional override base URL for the Tavily API |
 
-> Graph memory is reached through the host daemon adapter
-> (`SiadGraphMemoryAdapter`), not a direct HTTP URL — the adapter carries the
-> endpoint and the agent's workspace scope. The legacy
-> `GRAPH_MEMORY_API`/`GRAPH_MEMORY_HOST`/`GRAPH_MEMORY_PORT` contract was retired
-> in AGI-232.
+> Graph memory is reached through the host RPC adapter (`HostGraphMemoryAdapter`), not a direct HTTP URL; see docs/HOST_CONTRACT.md §3.
 
 ### Runtime
 

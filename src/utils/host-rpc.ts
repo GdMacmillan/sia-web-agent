@@ -1,14 +1,13 @@
 /**
- * Service calls through the host's loopback `POST /rpc/call` endpoint.
+ * Service calls through the host's `POST /rpc/call` endpoint.
  *
  * The agent holds no connection to any backing service and no credential
- * for one. It hands the host a call envelope authenticated with its own
- * host token; the host decides whether the call is allowed, forwards it,
- * and returns the service's answer. See `docs/HOST_CONTRACT.md` §3.
+ * for one. It POSTs a call envelope authenticated with its host token and
+ * gets back the service's payload or an error envelope. See `docs/HOST_CONTRACT.md` §3.
  *
  * This helper throws a plain `Error` on any non-success — network failure,
- * a non-200 status, a non-JSON body, or an error envelope — and leaves
- * retry policy to the host. Callers that must never throw wrap it.
+ * a non-200 status, a non-JSON body, or an error envelope — and does
+ * not retry. Callers that must never throw wrap it.
  */
 
 /** Wire envelope the host accepts on the service-call endpoint. */
@@ -147,6 +146,6 @@ export async function callHostRpc<TReq, TResp>(
 
   if (body.ok) return body.payload;
   throw new Error(
-    `svc.${call.service}.${call.serviceVersion}.${verb} failed [${body.error.code}]: ${body.error.message}`,
+    `${call.service}.${call.serviceVersion}.${verb} failed [${body.error.code}]: ${body.error.message}`,
   );
 }

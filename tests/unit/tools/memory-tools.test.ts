@@ -1,10 +1,10 @@
 /**
- * memory-tools.ts thin-shell wiring tests (AGI-228).
+ * memory-tools.ts thin-shell wiring tests.
  *
  * After the cutover, all the substantive behavior (pre-search, edge
  * creation, suggestion shaping, error surfacing) lives in the vendored
- * `tool-handlers` module — `packages/svc-rpc/.../tool-handlers.test.ts`
- * in the monorepo exercises every branch with a mock adapter.
+ * `tool-handlers` module — covered by the vendored module's own
+ * tests.
  *
  * The tests below only verify the agent-side shell: that
  * `storeEntityTool` reads the cached adapter, calls the handler with

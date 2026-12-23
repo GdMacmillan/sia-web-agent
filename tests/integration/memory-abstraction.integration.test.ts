@@ -23,7 +23,7 @@ const describeIntegration = shouldRunIntegration ? describe : describe.skip;
 describeIntegration("Memory Abstraction Layers Integration", () => {
   // Direct-HTTP integration probe against a locally-running graph-memory
   // binary. Uses a test-only var (the GRAPH_MEMORY_* runtime contract was
-  // retired in AGI-232 — the agent reaches graph memory via the siad adapter).
+  // retired — the agent reaches graph memory through the host adapter).
   const GRAPH_MEMORY_API =
     process.env.TEST_GRAPH_MEMORY_URL || "http://localhost:8080";
   const TEST_CONTEXT = "integration-test-abstraction";

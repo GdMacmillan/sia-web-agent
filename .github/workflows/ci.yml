@@ -28,6 +28,16 @@ jobs:
             echo "$links"
             exit 1
           fi
+      # The text lint's rules are a repository secret. A pull request from a
+      # fork cannot read secrets, so it runs without them; one from this
+      # repository must have them.
+      - name: Lint text (self-test)
+        run: node .github/scripts/lint-text.mjs --self-test
+      - name: Lint text
+        env:
+          TEXT_LINT_RULES: ${{ secrets.TEXT_LINT_RULES }}
+          TEXT_LINT_REQUIRED: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: node .github/scripts/lint-text.mjs
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'

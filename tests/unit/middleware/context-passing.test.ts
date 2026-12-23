@@ -24,7 +24,7 @@ describe("Middleware context passing for filesystem tools", () => {
     });
 
     it("should resolve relative paths relative to rootDir", async () => {
-      const testRoot = path.resolve(process.cwd(), "packages");
+      const testRoot = path.resolve(process.cwd(), "src");
       const backend = new FilesystemBackend({ rootDir: testRoot });
 
       // List contents using relative path
@@ -49,7 +49,7 @@ describe("Middleware context passing for filesystem tools", () => {
 
   describe("Context isolation - tool receives correct environment", () => {
     it("backend initialized with projectRoot should list projectRoot contents on empty path", async () => {
-      const projectRoot = path.resolve(process.cwd(), "packages/agent");
+      const projectRoot = process.cwd();
       const backend = new FilesystemBackend({ rootDir: projectRoot });
 
       // When we pass empty string, backend resolves it to projectRoot

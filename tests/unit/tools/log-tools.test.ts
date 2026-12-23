@@ -56,7 +56,7 @@ const CASES: Array<[string, string, Record<string, unknown>]> = [
 ];
 
 describe("log tools", () => {
-  it("are the operator's four, by name", () => {
+  it("are the four log tools, by name", () => {
     const { made } = tools(fetch);
     expect(made.map((t) => t.name)).toEqual([
       "search_logs",

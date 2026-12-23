@@ -141,9 +141,9 @@ describeTest("Diagnostic Report: ls Tool Issue", () => {
 
     const impactedScenarios = [
       "Manager agent calls ls without path → gets system root (BUG)",
-      "Agent explores file system → finds /bin, /usr instead of /packages (BUG)",
+      "Agent explores file system → finds /bin, /usr instead of /src (BUG)",
       "research_001 test: 'Analyze directory structure' → fails to get project structure (EVALUATION FAILURE)",
-      "research_002 test: 'Examine TypeScript source code' → Can't find packages/ directory (EVALUATION FAILURE)",
+      "research_002 test: 'Examine TypeScript source code' → Can't find src/ directory (EVALUATION FAILURE)",
       "refactoring_001 test: File review → Can't locate actual source files (EVALUATION FAILURE)",
       "Agent can't iterate deeper → stops at wrong directory level (BEHAVIORAL FAILURE)",
     ];
@@ -164,7 +164,7 @@ describeTest("Diagnostic Report: ls Tool Issue", () => {
         "Empty string resolves to projectRoot via backend.resolvePath() security model",
     };
 
-    console.log(`File: packages/agent/src/middleware/fs.ts`);
+    console.log(`File: src/middleware/fs.ts`);
     console.log(`Function: createLsTool (lines 114-156)`);
     console.log(`\nBefore:`);
     console.log(`  ${fixCode.before}`);

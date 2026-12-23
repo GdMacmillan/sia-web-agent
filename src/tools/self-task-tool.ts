@@ -18,7 +18,7 @@
  * - a self-task started from this thread is still running — one at a time.
  *
  * The new thread opens with a briefing about the agent itself (its recent
- * component versions, its keeper's notes on how it fails, the platform's
+ * component versions, its keeper's notes on how it fails, the host's
  * refusal record) as a system-role message ahead of the task. Gathering it
  * is bounded and best-effort: a briefing that cannot be read is left out,
  * and it never stops the self-task from starting.

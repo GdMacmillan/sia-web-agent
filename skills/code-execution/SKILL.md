@@ -5,7 +5,6 @@ description: |
   aggregating data, or performing batch operations. IMPORTANT: TypeScript only, not Python.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.3.0"
 ---
 

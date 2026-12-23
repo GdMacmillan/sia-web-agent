@@ -1,5 +1,5 @@
 /**
- * Prompt-cache write count through a real ChatOpenRouter (AGI-491).
+ * Prompt-cache write count through a real ChatOpenRouter.
  *
  * ChatOpenRouter does not normalise OpenRouter's
  * `usage.prompt_tokens_details.cache_write_tokens` into

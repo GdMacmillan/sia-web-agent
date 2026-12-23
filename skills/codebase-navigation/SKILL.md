@@ -12,7 +12,6 @@ description: |
   with the iterate-component skill.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.1.0"
 ---
 

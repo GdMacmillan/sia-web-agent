@@ -6,7 +6,6 @@ description: |
   itself is a prompt-<role> component version made with the iterate-component skill.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.0.0"
 ---
 

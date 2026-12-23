@@ -3,7 +3,6 @@ name: iterate-component
 description: Write, check and announce a new version of one of your own components (tools such as execute_code, and your skills and prompts) in response to a stated need — "a tool is broken", "execute_code should also say X", "change what <tool> returns", "iterate <name>", "new component version" — or a first version of a tool you do not have yet ("build yourself a tool that does X"), which is a new component. The work runs in a self-task thread. If this thread opened as a self-task, you are already in it: do the work here. Only in the conversation where a person raised the need do you start one, with start_self_task and skill "iterate-component", instead of editing anything. Never edits the running version or the source tree.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.8.0"
 ---
 
@@ -91,7 +90,7 @@ memory being unreachable never stops an iteration.
    version above what is staged, not a continuation of it.
 2. **Read the lineage before you propose, then prepare.** A self-task thread opens with a briefing
    when there is one to give: your recent versions with their outcomes and the keeper's reasons,
-   the keeper's notes on how you tend to fail, and the platform's refusal record. Read it first,
+   the keeper's notes on how you tend to fail, and the host's refusal record. Read it first,
    then `search_entities` for `<name>` with `entity_type: "component_version"` for anything older.
    The lineage is the ground the next version stands on: build on the version that converged, and
    treat a keeper's reason as a constraint on what you propose — a rejected version's reason says

@@ -1,9 +1,8 @@
 /**
  * Node discovery types for remote backend configuration.
  *
- * The concrete NodeRegistry implementation (e.g. PostgreSQL-backed) is supplied
- * by the host runtime. This file defines the interface contract so the agent
- * has no dependency on any specific host or chat-room database.
+ * The concrete NodeRegistry is supplied by the embedding application; this file
+ * defines only the interface.
  */
 
 export interface RemoteNodeInfo {

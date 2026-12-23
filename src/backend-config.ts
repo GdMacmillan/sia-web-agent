@@ -2,10 +2,10 @@
  * Backend Configuration
  *
  * Sets up the default filesystem backend for the deep agent.
- * The agent operates on the self-improving-agent project root,
+ * The agent operates on its own project root,
  * allowing it to read and modify its own codebase.
  *
- * When DATABASE_URL is set and remote nodes are online, wraps the
+ * When remote nodes were discovered via initializeRemoteNodes(), wraps the
  * FilesystemBackend in a CompositeBackend that routes /remote/{nodeId}/
  * paths to RemoteBackend instances for cross-filesystem content sharing.
  */
@@ -21,10 +21,12 @@ import { getProjectRoot as getProjectRootFromUtils } from "./utils/path-utils.js
  * Determine the project root directory.
  *
  * Uses the robust path utilities module which tries multiple strategies:
- * 1. Locate from module position (import.meta.url)
- * 2. Find marker files (langgraph.json, CLAUDE.md, package.json)
- * 3. Walk up directory tree looking for "self-improving-agent"
- * 4. Fall back to process.cwd()
+ * 0. `SIA_PROJECT_ROOT`, if it exists
+ * Then, from the module location and then from process.cwd():
+ * 1. A package.json with a `workspaces` field
+ * 2. A `.git` directory
+ * 3. `langgraph.json` or `CLAUDE.md` markers
+ * Finally, process.cwd()
  *
  * @returns Absolute path to the project root
  */

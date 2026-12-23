@@ -3,7 +3,6 @@ name: bash-usage
 description: Bash tool usage guidelines covering directory verification, path quoting, dedicated tool preferences, command parallelism, working directory management, timeouts, and starting, stopping or restarting a process that keeps running, such as a server.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.1.0"
 ---
 

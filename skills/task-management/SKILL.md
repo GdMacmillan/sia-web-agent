@@ -3,7 +3,6 @@ name: task-management
 description: Task management patterns for write_todos tool covering planning, tracking progress, and breaking down complex tasks.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.0.0"
 ---
 

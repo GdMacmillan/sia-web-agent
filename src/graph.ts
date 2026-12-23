@@ -14,8 +14,8 @@ const projectRoot = getProjectRoot();
 const agent = await createDeepAgentWithDefaults({ projectRoot });
 
 // Export the compiled graph for LangGraph server
-// Note: recursion_limit (1000) is configured at runtime via the API config parameter
-// in evaluation/agent_client.py. See LangGraph API reference:
+// Note: recursion_limit (1000) is configured at runtime by the caller via the API config parameter.
+// See LangGraph API reference:
 // https://langchain-ai.github.io/langgraph/cloud/reference/api/api_ref.html
 
 export const graph: any = agent.graph;

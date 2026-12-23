@@ -2,7 +2,7 @@
  * RemoteBackend Tests
  *
  * Tests the HTTP-based remote file access backend that proxies
- * file operations to a remote siad daemon.
+ * file operations to a remote host.
  */
 
 import { describe, it, expect, beforeEach, jest } from "@jest/globals";
@@ -35,16 +35,16 @@ describe("RemoteBackend", () => {
     mockWriteFile.mockReset().mockResolvedValue(undefined);
     backend = new RemoteBackend({
       baseUrl: "http://198.51.100.111:7700",
-      nodeId: "sia-desktop-01",
+      nodeId: "node-a",
     });
   });
 
   describe("read", () => {
-    it("returns file content from remote siad", async () => {
+    it("returns file content from the remote host", async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
-          path: "packages/agent/src/graph.ts",
+          path: "src/graph.ts",
           content: "     1\timport { foo } from 'bar';",
           lines_read: 1,
           offset: 0,
@@ -53,14 +53,14 @@ describe("RemoteBackend", () => {
         }),
       } as any);
 
-      const { content } = await backend.read("/packages/agent/src/graph.ts");
+      const { content } = await backend.read("/src/graph.ts");
       expect(content).toContain("import { foo }");
       expect(mockFetch).toHaveBeenCalledTimes(1);
 
       const calledUrl = new URL(mockFetch.mock.calls[0][0] as string);
       expect(calledUrl.pathname).toBe("/files/read");
       expect(calledUrl.searchParams.get("path")).toBe(
-        "/packages/agent/src/graph.ts",
+        "/src/graph.ts",
       );
     });
 
@@ -73,7 +73,7 @@ describe("RemoteBackend", () => {
 
       const { error } = await backend.read("/nonexistent.txt");
       expect(error).toContain("Error reading remote file");
-      expect(error).toContain("sia-desktop-01");
+      expect(error).toContain("node-a");
     });
 
     it("passes offset and limit parameters", async () => {
@@ -94,7 +94,7 @@ describe("RemoteBackend", () => {
   });
 
   describe("lsInfo", () => {
-    it("returns directory entries from remote siad", async () => {
+    it("returns directory entries from the remote host", async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -102,7 +102,7 @@ describe("RemoteBackend", () => {
           entries: [
             {
               name: "packages",
-              path: "/packages/",
+              path: "/src/",
               is_dir: true,
               size: 0,
               modified_at: "2024-01-01T00:00:00Z",
@@ -120,7 +120,7 @@ describe("RemoteBackend", () => {
 
       const files = (await backend.ls("/")).files ?? [];
       expect(files).toHaveLength(2);
-      expect(files[0].path).toBe("/packages/");
+      expect(files[0].path).toBe("/src/");
       expect(files[0].is_dir).toBe(true);
       expect(files[1].path).toBe("/README.md");
       expect(files[1].size).toBe(1234);
@@ -244,7 +244,7 @@ describe("RemoteBackend", () => {
   });
 
   describe("grepRaw", () => {
-    it("returns matches from remote siad", async () => {
+    it("returns matches from the remote host", async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -281,7 +281,7 @@ describe("RemoteBackend", () => {
   });
 
   describe("globInfo", () => {
-    it("returns file info from remote siad", async () => {
+    it("returns file info from the remote host", async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -333,7 +333,7 @@ describe("RemoteBackend", () => {
     beforeEach(() => {
       syncBackend = new RemoteBackend({
         baseUrl: "http://198.51.100.111:7700",
-        nodeId: "sia-desktop-01",
+        nodeId: "node-a",
         leaderSync: { projectRoot: "/home/leader/project" },
       });
     });
@@ -498,7 +498,7 @@ describe("RemoteBackend", () => {
     beforeEach(() => {
       cachedBackend = new RemoteBackend({
         baseUrl: "http://198.51.100.111:7700",
-        nodeId: "sia-desktop-01",
+        nodeId: "node-a",
         cache: { ttlMs: 30_000 },
       });
     });
@@ -669,7 +669,7 @@ describe("RemoteBackend", () => {
     it("cache: false disables all caching", async () => {
       const noCacheBackend = new RemoteBackend({
         baseUrl: "http://198.51.100.111:7700",
-        nodeId: "sia-desktop-01",
+        nodeId: "node-a",
         cache: false,
       });
 
@@ -695,7 +695,7 @@ describe("RemoteBackend", () => {
 
       const shortTtlBackend = new RemoteBackend({
         baseUrl: "http://198.51.100.111:7700",
-        nodeId: "sia-desktop-01",
+        nodeId: "node-a",
         cache: { ttlMs: 5_000 },
       });
 

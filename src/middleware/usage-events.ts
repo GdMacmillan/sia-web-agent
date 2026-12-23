@@ -1,5 +1,5 @@
 /**
- * Usage-events middleware (AGI-268, Phase 1 of AGI-261).
+ * Usage-events middleware.
  *
  * The agent does not compute cost. After each model call it POSTs raw token
  * counts to the local events endpoint; everything downstream is a host
@@ -11,7 +11,7 @@
  * Best-effort: every error is caught and dropped. Never throws, never
  * blocks the model call.
  *
- * AGI-312: the raw-emit core (envelope build, gates, POST) now lives in
+ * The raw-emit core (envelope build, gates, POST) lives in
  * usage-emit.ts so the same contract can be reused from a callback handler
  * for bare `model.invoke()` sites. This middleware keeps its AIMessage-aware
  * extraction (including the request-model fallback) and delegates the emit.

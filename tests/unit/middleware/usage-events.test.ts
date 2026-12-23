@@ -1,7 +1,7 @@
 /**
- * Usage-Events Middleware Tests (AGI-268)
+ * Usage-Events Middleware Tests
  *
- * Verifies the loopback POST contract sent to siad's
+ * Verifies the POST contract sent to the host's
  * /local/agent-usage-event endpoint. Uses dependency-injected `httpPost`
  * so we never reach axios or the network.
  */

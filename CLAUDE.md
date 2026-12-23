@@ -9,7 +9,7 @@ For deeper detail, see the files under `docs/` linked throughout.
 
 ## What this repo is
 
-`@sia-web/agent` — the SIA agent runtime, extracted from `sia-web` for
+`@sia-web/agent` — the SIA agent runtime, built for
 standalone use and open-source contribution. The agent is a
 LangGraph-based deep agent: a single LLM orchestrator that composes
 behavior through stacked middleware and delegates structured sub-tasks
@@ -17,7 +17,7 @@ to specialized sub-agents.
 
 **Scope:** just the agent. No HTTP server, no daemon, no database, no
 web frontend. The agent consumes a small host contract (env vars at
-spawn + one optional loopback HTTP endpoint for usage events) and can
+spawn + one optional HTTP endpoint for usage events) and can
 run anywhere a LangGraph agent can run. The host contract is documented
 in [`docs/HOST_CONTRACT.md`](docs/HOST_CONTRACT.md).
 
@@ -79,10 +79,10 @@ docs/                    # reference documentation
 | File | Purpose |
 |---|---|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Runtime, middleware composition order, sub-agent stack |
-| [`docs/HOST_CONTRACT.md`](docs/HOST_CONTRACT.md) | Env-var schema + `POST /v1/agent/events/usage` endpoint a host must honor + the `/rpc/call` graph-memory endpoint + `/egress` to host-held upstream credentials |
+| [`docs/HOST_CONTRACT.md`](docs/HOST_CONTRACT.md) | Env-var schema + the usage-events endpoint (`SIAD_EVENTS_URL`) + the `/rpc/call` graph-memory endpoint + `/egress` to host-held upstream credentials |
 | [`docs/COMPONENTS.md`](docs/COMPONENTS.md) | Versioned on-disk components: manifest, dependency-injected entry, contract runner, remote tool servers + scopes |
 | [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) | Every env var the agent reads, grounded in `src/config/loader.ts` |
-| [`docs/GRAPH_MEMORY.md`](docs/GRAPH_MEMORY.md) | Memory tool surface + REST reference |
+| [`docs/GRAPH_MEMORY.md`](docs/GRAPH_MEMORY.md) | Memory tool surface |
 | [`docs/UPDATE_WORKFLOW.md`](docs/UPDATE_WORKFLOW.md) | Playbook for pulling DeepAgents upstream updates |
 | [`docs/AGENT_ARCHITECTURE_SEARCH.md`](docs/AGENT_ARCHITECTURE_SEARCH.md) | Survey of agent design patterns — reference when considering architectural changes |
 | [`docs/DEPENDENCY_UPDATES.md`](docs/DEPENDENCY_UPDATES.md) | Dependabot merge policy — what auto-merges vs what needs manual review |
@@ -191,18 +191,17 @@ the orchestrator:
   default surface (`store_entity`, `retrieve_entity`, `search_entities`,
   `list_entities`, `update_entity_status`, `update_entity`,
   `promote_entities`, `traverse_graph`); see
-  [`docs/GRAPH_MEMORY.md`](docs/GRAPH_MEMORY.md) for the full picture
-  and known gaps. Calls dispatch through `SiadGraphMemoryAdapter`
-  (`tools/siad-graph-memory-adapter.ts`) to the host process at
+  [`docs/GRAPH_MEMORY.md`](docs/GRAPH_MEMORY.md) for the full picture.
+  Calls dispatch through `HostGraphMemoryAdapter`
+  (`tools/host-graph-memory-adapter.ts`) to the host process at
   `SIA_DAEMON_URL`; workspace binding comes from
   `getConfig().runtime.workspaceId` (sourced from `SIA_WORKSPACE_ID`),
   the LLM never sees it as a parameter.
 - **Logs** (`tools/log-tools.ts`): `search_logs`, `tail_logs`,
-  `get_log_context`, `summarize_log_errors`, the same four an operator
-  has. Thin pass-throughs to the host's `logs` service over `/rpc/call`
+  `get_log_context`, `summarize_log_errors`. Thin pass-throughs to the host's `logs` service over `/rpc/call`
   (`docs/HOST_CONTRACT.md` §3.9): the agent parses nothing, the host
-  applies the limits and returns text. They read the logs of the machine
-  the agent runs on and no other. A tool never throws; a host without log
+  applies the limits and returns text. The host decides what they may read.
+  A tool never throws; a host without log
   reading (HTTP 403) gets a plain "needs an update" sentence. Orchestrator
   only.
 - **Remote tools** (`remote-tools.ts`): tools from the HTTP tool servers
@@ -236,7 +235,7 @@ Non-tool middleware worth knowing about:
 - `patchToolCallsMiddleware` — fixes dangling tool calls, ensures
   message history consistency
 - `usageEventsMiddleware` — emits raw token usage to the host's
-  loopback endpoint (see [`HOST_CONTRACT.md`](docs/HOST_CONTRACT.md)).
+  usage-events endpoint (see [`HOST_CONTRACT.md`](docs/HOST_CONTRACT.md)).
   A component reports a paid call that is not a chat completion through
   `deps.usage.report`, which sends the same envelope with zero tokens, a
   `kind` and a `reportedCostUsd`
@@ -321,16 +320,14 @@ processes with the agent's own OS-level privileges and environment, with
 no path confinement of their own.
 
 Project root is resolved by `getProjectRoot()` in
-`src/utils/path-utils.ts` using a 7-strategy hybrid:
+`src/utils/path-utils.ts` using a 6-strategy hybrid:
 
 0. `SIA_PROJECT_ROOT` env var — host override
 1. Module location — walk up from the source file
 2. Yarn workspaces marker — `package.json` with `workspaces`
 3. Git repository root — `.git` directory
 4. Project markers — `langgraph.json` or `CLAUDE.md`
-5. Legacy directory name — back-compat with the monorepo lift; no-op
-   in this standalone repo
-6. Fall back to `process.cwd()`
+5. Fall back to `process.cwd()`
 
 Always use `getProjectRoot()` for the project root. Never hardcode
 paths or use relative paths in tool/middleware code. Attempts to read
@@ -369,12 +366,12 @@ is lenient: plain, quoted and block-scalar (`|`, `>`) values all work.
 ## Host contract
 
 The agent has no runtime dependency on any specific host. To run it
-inside one (siad, your own process supervisor, etc.):
+inside one (your own process supervisor, a container runtime, etc.):
 
 - Stamp the env vars listed in [`docs/HOST_CONTRACT.md`](docs/HOST_CONTRACT.md)
   at spawn time.
-- Optionally expose `POST /v1/agent/events/usage` on loopback so the
-  agent can report token-usage telemetry. Best-effort; the agent
+- Optionally expose a usage-events endpoint and pass its URL in
+  `SIAD_EVENTS_URL` so the agent can report token-usage telemetry. Best-effort; the agent
   works without it.
 
 Standalone use needs neither — only an LLM API key.
@@ -494,16 +491,16 @@ against:
 - `entity-shape.ts` — LLM-facing ↔ service-wire codec
 - `tool-handlers.ts` — per-tool logic (pre-search, edge wiring, response shaping)
 - `ir-types.ts` — request/response TypeScript types
-- `schema-hash.ts` — pinned schema identifier the host validates
+- `schema-hash.ts` — pinned schema identifier (generated; a host may validate it)
 
-These are generated artifacts owned by the platform — treat them as
-read-only. `src/vendor/svc-rpc/VENDOR_SHA` records the upstream
-revision they were sourced from. When the platform publishes an
-updated spec, refresh all files in lockstep (do NOT edit one in
-isolation) and bump `VENDOR_SHA`.
+Vendored from the graph-memory service definition; read-only here (only
+`schema-hash.ts` is generated, the others are copied).
+`src/vendor/svc-rpc/VENDOR_SHA` records the definition revision; refresh
+all files together (do NOT edit one in isolation) and bump it at the same
+time.
 
 The agent ships its own concrete adapter
-(`src/tools/siad-graph-memory-adapter.ts`) that satisfies
+(`src/tools/host-graph-memory-adapter.ts`) that satisfies
 `IGraphMemoryAdapter` by calling the host at `SIA_DAEMON_URL`. Any
 host that accepts the documented contract works; standalone hosts
 can plug in their own adapter implementation.

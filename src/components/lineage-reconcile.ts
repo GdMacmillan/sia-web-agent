@@ -65,7 +65,7 @@ export type HostOutcomeResult =
 
 export interface LineageReconcilerOptions {
   agentId?: string;
-  /** Host daemon base url; without one the poll is off and only the push settles. */
+  /** Host base url; without one the poll is off and only the push settles. */
   daemonUrl?: string;
   /** Bearer token for the host's authenticated endpoints; omitted when the host needs none. */
   daemonToken?: string;

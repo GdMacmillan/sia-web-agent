@@ -6,7 +6,6 @@ description: |
   with references". Triggers on questions requiring corroboration.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.0.0"
 ---
 

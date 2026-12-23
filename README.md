@@ -1,16 +1,16 @@
 # @sia-web/agent
 
 The SIA agent runtime — a [LangGraph](https://langchain-ai.github.io/langgraphjs/)
-deep-agent with prompts, skills, and tool middleware. Extracted from the
-`sia-web` project for standalone use and open-source contribution.
+deep-agent with prompts, skills, and tool middleware. Built for standalone
+use and open-source contribution.
 
 ## What is it
 
 A multi-agent system built on the LangGraph framework. The main agent
 orchestrates lazily-loaded specialists (`plan`, `research`, `answer`,
 `general-purpose`) and consumes a small host contract (env vars at spawn time
-plus an optional loopback HTTP endpoint for usage events). The agent has no
-runtime dependency on the rest of `sia-web` — it can run anywhere a LangGraph
+plus optional HTTP endpoints for usage events and graph memory). The agent has no
+runtime dependency on any particular host — it can run anywhere a LangGraph
 agent can run.
 
 ## Quick start
@@ -52,7 +52,7 @@ choice) will pick it up automatically.
 - [`SECURITY.md`](SECURITY.md) — what the agent can reach, and why confinement belongs to the host
 - [`docs/COMPONENTS.md`](docs/COMPONENTS.md) — versioned on-disk components, contracts, remote tool servers
 - [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) — every env var the agent reads
-- [`docs/GRAPH_MEMORY.md`](docs/GRAPH_MEMORY.md) — memory tool + REST reference
+- [`docs/GRAPH_MEMORY.md`](docs/GRAPH_MEMORY.md) — memory tool reference
 - [`docs/UPDATE_WORKFLOW.md`](docs/UPDATE_WORKFLOW.md) — DeepAgents upstream-sync playbook
 - [`docs/AGENT_ARCHITECTURE_SEARCH.md`](docs/AGENT_ARCHITECTURE_SEARCH.md) — agent design pattern survey
 

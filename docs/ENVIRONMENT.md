@@ -6,7 +6,7 @@ direct grep across `src/middleware/` for vars middleware reads on its
 own.
 
 For the *host-contract* perspective on the env-stamping side of this —
-which vars siad (or any equivalent host) is expected to set — see
+which vars a host is expected to set — see
 [`HOST_CONTRACT.md`](./HOST_CONTRACT.md).
 
 ---
@@ -56,9 +56,9 @@ defaults.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `SIA_AGENT_ID` | `self-improving-agent` | Echoed in usage-event payloads; the host scopes the per-spawn bearer token to it. |
+| `SIA_AGENT_ID` | `sia-agent` | Echoed in usage-event payloads. |
 | `SIA_AGENT_NAME` | `Self-Improving Agent` | Display name. Currently informational only. |
-| `SIA_WORKSPACE_ID` | unset | Tenant scope. Echoed in usage-event payloads; the host validates the echo. Only read by `usage-events` middleware — without `SIAD_EVENTS_URL` set, ignored. |
+| `SIA_WORKSPACE_ID` | unset | Tenant scope. Echoed in usage-event payloads. Only read by `usage-events` middleware — without `SIAD_EVENTS_URL` set, ignored. |
 | `SIA_MODEL_NAME` | unset | Display name of the orchestrator model, stated in the system prompt's environment block ("You are powered by the model named …"). Unset: the line names only the model id. |
 | `SIA_MODEL_KNOWLEDGE_CUTOFF` | unset | The orchestrator model's training cutoff, free text (e.g. `January 2025`). Unset: the cutoff line is omitted. |
 | `SIA_NODE_ID` | unset | The machine the agent runs on, as the host names it. Stated in the environment block; unset: omitted. |
@@ -74,30 +74,25 @@ All of these are read once at startup and are part of the cached system prompt
 
 ## Host callback (usage events)
 
-These power the loopback POST to the host's `/v1/agent/events/usage`
-endpoint. When either is unset, the `usage-events` middleware no-ops
+These power the POST to the host's usage-events endpoint (`SIAD_EVENTS_URL`). When either is unset, the `usage-events` middleware no-ops
 silently — the agent runs normally without telemetry. Full contract:
 [`HOST_CONTRACT.md`](./HOST_CONTRACT.md).
 
 | Variable | Purpose |
 |---|---|
-| `SIAD_EVENTS_URL` | Full URL of the host's usage-events endpoint. Convention: `http://127.0.0.1:{port}/v1/agent/events/usage`. |
-| `SIAD_LOCAL_TOKEN` | Bearer token the agent presents on every POST. Host mints fresh per spawn. |
+| `SIAD_EVENTS_URL` | Full URL of the host's usage-events endpoint. |
+| `SIAD_LOCAL_TOKEN` | Bearer token for `SIAD_EVENTS_URL`. |
 
 ## Services
 
 ### Graph memory
 
-Graph memory is reached through the host daemon adapter
-(`SiadGraphMemoryAdapter`), which reads its endpoint directly from
-`process.env` and carries the agent's workspace scope. The legacy
-`GRAPH_MEMORY_API`/`GRAPH_MEMORY_HOST`/`GRAPH_MEMORY_PORT` contract was retired
-in AGI-232. Full endpoint contract: [`HOST_CONTRACT.md`](./HOST_CONTRACT.md) §3.
+Graph memory is reached through the host RPC adapter (`HostGraphMemoryAdapter`), which reads its endpoint from `process.env` and carries the agent's workspace scope. Full endpoint contract: [`HOST_CONTRACT.md`](./HOST_CONTRACT.md) §3.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `SIA_DAEMON_URL` | `http://127.0.0.1:7700` | Base URL of the host RPC endpoint (`POST /rpc/call`). |
-| `SIA_DAEMON_TOKEN` | `""` | Bearer token for that endpoint. Empty → the host rejects every graph-memory call. |
+| `SIA_DAEMON_TOKEN` | `""` | Bearer token for that endpoint. Empty → the adapter refuses every graph-memory call before sending. |
 
 ### Components
 
@@ -190,7 +185,7 @@ Outcome tracking ranks memory results by historical success rate.
 | Variable | Default | Purpose |
 |---|---|---|
 | `ENABLE_CODE_INTERPRETER` | `false` | Set to `true` to enable the opt-in QuickJS-sandboxed `eval` tool (parallel subagent fan-out + programmatic tool calling). The default tsx `execute_code` tool is unaffected. See [`ARCHITECTURE.md`](./ARCHITECTURE.md#code-interpreter-quickjs). |
-| `MEMORY_AUGMENTATION_ENABLED` | `true` | Set to `false` to stop attaching related graph-memory entries to `grep` / `glob` / `search` / `bash` search results. On by default; silently inactive when graph memory is unavailable (no `SIA_WORKSPACE_ID` / host daemon). |
+| `MEMORY_AUGMENTATION_ENABLED` | `true` | Set to `false` to stop attaching related graph-memory entries to `grep` / `glob` / `search` / `bash` search results. On by default; silently inactive when graph memory is unavailable (no `SIA_WORKSPACE_ID` / host RPC endpoint). |
 | `MEMORY_AUGMENTATION_BUDGET_MS` | `500` | Hard ceiling on the per-search memory lookup; a slow lookup yields no context, never a slow tool. |
 | `SOURCE_EDIT_NOTE_ENABLED` | `true` | Set to `false` to stop appending the installed-source note to successful `write_file` / `edit_file` results inside the project root. The note never appears when the project root is a version-controlled working tree (it holds `.git`). |
 

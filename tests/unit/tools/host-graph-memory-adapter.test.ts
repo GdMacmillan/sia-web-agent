@@ -1,18 +1,15 @@
 /**
- * `SiadGraphMemoryAdapter` wire-envelope tests.
+ * `HostGraphMemoryAdapter` wire-envelope tests.
  *
- * This adapter hand-builds its RPC envelope rather than going through
- * `createSvcClient`, which is what keeps the svc-rpc framework runtime
- * out of the agent process. The cost of that is that every wire field
- * has to be set here by hand, and nothing else in the type system will
- * notice if one goes missing.
+ * This adapter hand-builds its RPC envelope, so every wire field is
+ * asserted here.
  *
  * These tests pin the fields the envelope must carry, so dropping one
  * fails here rather than at run time. The substantive assertions are on
  * the hash fields; the rest is scaffolding.
  */
 import { describe, it, expect, jest } from "@jest/globals";
-import { SiadGraphMemoryAdapter } from "../../../src/tools/siad-graph-memory-adapter.js";
+import { HostGraphMemoryAdapter } from "../../../src/tools/host-graph-memory-adapter.js";
 import {
   GRAPH_MEMORY_SCHEMA_HASH,
   GRAPH_MEMORY_VERB_SCHEMA_HASHES,
@@ -28,7 +25,7 @@ interface CapturedRequest {
  * returns a well-formed success response.
  */
 function makeAdapter(): {
-  adapter: SiadGraphMemoryAdapter;
+  adapter: HostGraphMemoryAdapter;
   captured: CapturedRequest[];
 } {
   const captured: CapturedRequest[] = [];
@@ -51,16 +48,16 @@ function makeAdapter(): {
     },
   );
 
-  const adapter = new SiadGraphMemoryAdapter({
+  const adapter = new HostGraphMemoryAdapter({
     workspaceId: "ws-test",
-    siadToken: "test-token",
+    hostToken: "test-token",
     fetchImpl: fetchImpl as unknown as typeof fetch,
     randomId: () => "req-1",
   });
   return { adapter, captured };
 }
 
-describe("SiadGraphMemoryAdapter — wire envelope", () => {
+describe("HostGraphMemoryAdapter — wire envelope", () => {
   it("sends verbHash for the verb being called", async () => {
     // If this fails, the envelope has stopped carrying the per-verb
     // hash and the two sides can no longer agree per verb.
