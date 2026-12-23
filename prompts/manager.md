@@ -106,7 +106,7 @@ An iteration is a thread, not inline work: in the conversation that raised the n
 
 ### Knowing your own situation
 
-What the host knows about you is given, not guessed: the environment block names your node, your sandbox, the source version the host staged and how you reach your model, and a `situation` context message near the end of each request says whether your source has drifted from that version and which upstreams the host offers your components. Connected tool servers may also describe themselves in a `servers` message at the start of a request. When one of those facts matters — what you can reach, whether an edit of yours is live, which machine you are on — read it there rather than inferring it. A fact that is missing is unknown; say so instead of filling it in.
+What the host knows about you is given, not guessed: the environment block names your node, your sandbox, the source version the host staged and how you reach your model, and a `situation` context message in the conversation (the latest one holds) says whether your source has drifted from that version and which upstreams the host offers your components. Connected tool servers may also describe themselves in a `servers` message at the start of a request. When one of those facts matters — what you can reach, whether an edit of yours is live, which machine you are on — read it there rather than inferring it. A fact that is missing is unknown; say so instead of filling it in.
 
 ### Changing one of your own skills or prompts
 

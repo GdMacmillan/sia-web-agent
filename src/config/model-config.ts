@@ -180,6 +180,40 @@ interface ResolvedEndpoint {
 export const ANTHROPIC_MAX_OUTPUT_TOKENS = 16384;
 
 /**
+ * Claude generation 5 and later: `claude-opus-5-5`, `claude-haiku-5-5`, but
+ * not `claude-haiku-4-5` or `claude-opus-4-8`. A dated id of an older naming
+ * (`claude-3-5-sonnet-20241022`) does not match either.
+ */
+const CLAUDE_5_PLUS = /^claude-[a-z]+-(?:[5-9]|[1-9]\d)(?:-|$)/;
+
+/**
+ * Settings that keep a conversation going when something before an earlier
+ * thinking block has changed.
+ *
+ * Claude 5 models tie each thinking block to everything that came before it,
+ * and by default refuse a request in which that no longer matches. Asked to
+ * drop such blocks instead, the API answers and reports what it left out,
+ * which is logged (`warnDroppedThinking` in `middleware/usage-emit.ts`).
+ * Requests are built so that this should not happen, but some changes are
+ * intended: an image shown for one turn, a tool group revealed mid-thread, a
+ * summary taking the place of older messages.
+ *
+ * These models already think adaptively by default, so `adaptive` changes
+ * nothing for them. Older ones either refuse the setting or would start
+ * thinking because of it, so they get none.
+ */
+export function thinkingBindingFor(model: string) {
+  if (!CLAUDE_5_PLUS.test(model)) return {};
+  return {
+    thinking: {
+      type: "adaptive" as const,
+      block_binding: { prefix_mismatch_behavior: "drop_block" as const },
+    },
+    betas: ["thinking-binding-controls-2026-08-01"],
+  };
+}
+
+/**
  * Provider-aware chat-model factory: the one place a chat model is built.
  *
  * - `openrouter` → `ChatOpenRouter`, which talks to OpenRouter directly and
@@ -187,7 +221,8 @@ export const ANTHROPIC_MAX_OUTPUT_TOKENS = 16384;
  *   reports OpenRouter's own usage and generation id.
  * - `anthropic` → `ChatAnthropic` on the native Messages API. The SDK sends
  *   the key as `Authorization: Bearer`. `ANTHROPIC_WORKSPACE_ID`, when set,
- *   is sent as `anthropic-workspace-id`.
+ *   is sent as `anthropic-workspace-id`. A Claude 5 model also gets
+ *   `thinkingBindingFor`.
  * - Any other provider → `ChatOpenAI` against the resolved base URL.
  */
 export async function createModelForEndpoint(
@@ -209,6 +244,7 @@ export async function createModelForEndpoint(
       model: endpoint.model,
       anthropicApiUrl: endpoint.baseUrl,
       maxTokens: ANTHROPIC_MAX_OUTPUT_TOKENS,
+      ...thinkingBindingFor(endpoint.model),
       ...(llm.anthropicWorkspaceId && {
         clientOptions: {
           defaultHeaders: { "anthropic-workspace-id": llm.anthropicWorkspaceId },

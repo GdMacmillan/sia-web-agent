@@ -10,13 +10,14 @@
  * none), and the completion id is Anthropic's `msg_...` id.
  */
 
-import { describe, it, expect, jest } from "@jest/globals";
+import { describe, it, expect, afterEach, jest } from "@jest/globals";
 import { createAgent } from "langchain";
 import { AIMessage } from "@langchain/core/messages";
 import { createUsageEventsMiddleware } from "../../../src/middleware/usage-events.js";
 import { createUsageEnvelopeCallbackHandler } from "../../../src/middleware/usage-callback-handler.js";
 import { extractProviderCompletionId } from "../../../src/middleware/usage-emit.js";
-import { fakeAnthropic } from "../helpers/fake-anthropic.js";
+import { logger } from "../../../src/utils/logger.js";
+import { fakeAnthropic, type FakeAnthropicReply } from "../helpers/fake-anthropic.js";
 
 const baseOptions = {
   eventsUrl: "http://127.0.0.1:9999/local/agent-usage-event",
@@ -33,11 +34,11 @@ const usage = {
   cache_creation_input_tokens: 1200,
 };
 
-function fake(streaming: boolean) {
+function fake(streaming: boolean, reply: FakeAnthropicReply = {}) {
   return fakeAnthropic({
     model: "claude-sonnet-5-5",
     streaming,
-    replies: [{ id: "msg_01abc", model: "claude-sonnet-5-5-20261101", usage }],
+    replies: [{ id: "msg_01abc", model: "claude-sonnet-5-5-20261101", usage, ...reply }],
   });
 }
 
@@ -45,10 +46,10 @@ function postedBodies(httpPost: jest.Mock<any>): Record<string, any>[] {
   return httpPost.mock.calls.map((c) => c[1] as Record<string, any>);
 }
 
-async function viaMiddleware(streaming: boolean) {
+async function viaMiddleware(streaming: boolean, reply?: FakeAnthropicReply) {
   const httpPost = jest.fn<any>().mockResolvedValue(undefined);
   const agent = createAgent({
-    model: fake(streaming).model,
+    model: fake(streaming, reply).model,
     tools: [],
     middleware: [createUsageEventsMiddleware({ ...baseOptions, httpPost })],
   });
@@ -56,11 +57,11 @@ async function viaMiddleware(streaming: boolean) {
   return postedBodies(httpPost);
 }
 
-async function viaCallback(streaming: boolean) {
+async function viaCallback(streaming: boolean, reply?: FakeAnthropicReply) {
   const httpPost = jest.fn<any>().mockResolvedValue(undefined);
   const handler = createUsageEnvelopeCallbackHandler({ ...baseOptions, httpPost });
   handler.awaitHandlers = true;
-  await fake(streaming).model.invoke("hi", { callbacks: [handler] });
+  await fake(streaming, reply).model.invoke("hi", { callbacks: [handler] });
   return postedBodies(httpPost);
 }
 
@@ -87,6 +88,49 @@ describe.each([
     expect(body.model).toBe(
       streaming ? "claude-sonnet-5-5" : "claude-sonnet-5-5-20261101",
     );
+  });
+});
+
+describe.each([
+  ["batch", false],
+  ["streamed", true],
+])("dropped thinking in a %s Anthropic call", (_label, streaming) => {
+  const paths = [
+    ["the usage middleware", viaMiddleware],
+    ["the callback handler", viaCallback],
+  ] as const;
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each(paths)("is logged once, with its count, by %s", async (_path, emit) => {
+    const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+    const dropped = (path: string) => ({
+      type: "thinking_dropped",
+      path,
+      reason: "prefix_binding_mismatch",
+    });
+
+    await emit(streaming, {
+      inputTransformations: [
+        dropped("messages.1.content.0"),
+        dropped("messages.3.content.0"),
+        { type: "other", path: "messages.5.content.0", reason: "something_else" },
+      ],
+    });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      { model: "claude-sonnet-5-5", dropped: 2 },
+      "earlier thinking was dropped: the conversation before it changed",
+    );
+  });
+
+  it.each(paths)("is not logged for a normal reply by %s", async (_path, emit) => {
+    const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+    await emit(streaming);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

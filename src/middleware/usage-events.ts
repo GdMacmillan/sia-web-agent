@@ -22,6 +22,7 @@ import {
   emitUsageEnvelope,
   extractProviderCompletionId,
   readCacheWriteTokensFromMessage,
+  warnDroppedThinking,
   type HttpPost,
   type UsageEnvelopeParams,
 } from "./usage-emit.js";
@@ -65,6 +66,7 @@ export function createUsageEventsMiddleware(
 
       const aiMessage = extractAiMessage(response);
       if (!aiMessage) return response;
+      warnDroppedThinking(aiMessage, resolveRequestModel(request));
       const usage = aiMessage.usage_metadata;
       if (!usage) return response;
 

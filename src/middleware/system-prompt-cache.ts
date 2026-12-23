@@ -12,15 +12,13 @@
  *   prompt) is then read from cache on later calls, which only works because
  *   the system prompt is byte-stable (see `utils/system-context.ts` and
  *   `middleware/host-context.ts`).
- * - On the last stored message, for `ChatAnthropic` and `ChatOpenRouter`. The
- *   host appends request-only context after the conversation (today's date,
- *   the situation report), and it differs from one call to the next. A
- *   breakpoint on the last block would sit on that context, so the next
- *   call's prefix would differ there and the conversation would be written to
- *   cache every call and never read. The breakpoint goes on the last message
- *   before that context instead, so each call reads the conversation so far
- *   from cache. When that message can't carry one (an empty tool result, an
- *   assistant message), it goes on the nearest earlier message that can.
+ * - On the last message, for `ChatAnthropic` and `ChatOpenRouter`, so each
+ *   call reads the conversation so far from cache. That works because a
+ *   request starts with the whole of the one before it: context the harness
+ *   adds (today's date, the situation report) stays where it was first sent
+ *   (see `utils/host-notes.ts`). When the last message can't carry a
+ *   breakpoint (an empty tool result, an assistant message), it goes on the
+ *   nearest earlier message that can.
  *
  *   One moving breakpoint is enough: a later call sends the older message
  *   plain again and still reads the cache entry written there. The two
@@ -53,7 +51,6 @@ import {
   ToolMessage,
   type BaseMessage,
 } from "@langchain/core/messages";
-import { hostContextKindOf } from "../utils/host-context.js";
 import {
   isChatAnthropicModel,
   isChatOpenRouterModel,
@@ -92,18 +89,6 @@ function readModelId(model: unknown, fallback?: string): string | undefined {
 }
 
 const EPHEMERAL = Object.freeze({ type: "ephemeral" as const });
-
-/**
- * Host context kinds the host appends after the conversation on every call,
- * whose text can change between calls.
- */
-const REQUEST_TAIL_KINDS: ReadonlySet<string> = new Set(["date", "situation"]);
-
-function isRequestTail(message: BaseMessage): boolean {
-  if (!HumanMessage.isInstance(message)) return false;
-  const kind = hostContextKindOf(message.content);
-  return kind !== undefined && REQUEST_TAIL_KINDS.has(kind);
-}
 
 /** Block types a breakpoint may sit on in a user-role message. */
 const MARKABLE_BLOCK_TYPES: ReadonlySet<string> = new Set([
@@ -240,16 +225,14 @@ function markMessage(
 }
 
 /**
- * The request's messages with a breakpoint on the last message before the
- * host's per-call context that can carry one, or the same array when none
- * can. Never mutates a message.
+ * The request's messages with a breakpoint on the last message that can carry
+ * one, or the same array when none can. Never mutates a message.
  */
 export function markConversationTail(
   messages: BaseMessage[],
   route: BreakpointRoute = "anthropic",
 ): BaseMessage[] {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (isRequestTail(messages[index])) continue;
     const marked = markMessage(messages[index], route);
     if (!marked) continue;
     const next =

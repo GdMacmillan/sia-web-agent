@@ -243,7 +243,8 @@ Non-tool middleware worth knowing about:
 - `summarizationMiddleware` — compresses context when near token limit
 - `hostContextMiddleware` / `systemPromptCacheMiddleware` — keep the
   system prompt byte-stable (date and in-history context go in tagged
-  messages, request-only) and mark it, and on `ChatAnthropic` and
+  messages, never in the stored conversation, and each request starts with
+  the whole of the one before it) and mark it, and on `ChatAnthropic` and
   `ChatOpenRouter` the end of the conversation, as a cache breakpoint for
   Anthropic models; see `docs/ARCHITECTURE.md` §System prompt stability. A
   middleware that appends to the system prompt must append only text that
