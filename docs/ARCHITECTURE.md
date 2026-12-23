@@ -154,6 +154,48 @@ instead of refusing the request (`thinkingBindingFor` in
 `src/config/model-config.ts`), and each drop is logged as a warning with the
 model and the count.
 
+### Earlier reasoning
+
+A reasoning model returns its reasoning beside each reply, and expects it
+back, unchanged, with that reply on every later request of the same
+conversation: Gemini and GPT models return an encrypted item, Claude a signed
+block. A model that does not get it back starts each tool step without what
+it had worked out on the step before.
+
+On `ChatAnthropic` the client does this itself. On the default provider the
+client reads the reasoning into `additional_kwargs.reasoning_details` (and a
+plain-text `reasoning_content`) but does not send it back, so the agent's
+model class for that provider, `ReasoningChatOpenRouter`
+(`src/config/openrouter-reasoning.ts`), adds it:
+
+- **Sending.** Each request the model class makes carries, on every assistant
+  entry, the `reasoning_details` list of the message it was built from, as
+  received. A message with only the plain-text form sends that as `reasoning`.
+- **Receiving a stream.** A streamed reply delivers the list in fragments.
+  The class joins them itself, by `index` and `type`, into the list the same
+  reply gives when it is not streamed, and puts it on the stored message with
+  the model's id (`response_metadata.model_name`).
+- **Only to the model that wrote it.** Reasoning is sent back only when the
+  message's `response_metadata.model_name` (or `model`) is the model being
+  called. A message from another model, or one that does not say, sends none.
+- **Nothing is rewritten.** One change is made to what was received: the `id`
+  of an OpenAI reasoning item is left out, because it names a record the
+  provider does not keep. If a stored list is damaged, or the request does
+  not line up with the conversation, the request goes as the client built it,
+  with one warning.
+
+It still reports itself as `ChatOpenRouter` (`getName()`), which is what the
+prompt-cache, file-view and provider-error code read. The class leans on two
+details of the client that are not part of its interface: the three methods
+it makes requests from, and that each sends a JSON body through the global
+`fetch`. `tests/unit/config/openrouter-reasoning.test.ts` fails when a client
+update changes either. The class has no other purpose, and goes when the
+client sends reasoning back itself.
+
+Reasoning is part of the stored message, never of its `content`, so nothing
+that shows or summarises a conversation reads it. A host that stores
+conversations MUST keep it ([`HOST_CONTRACT.md`](./HOST_CONTRACT.md) §6).
+
 The environment block in the system prompt (`src/utils/system-context.ts`)
 carries only process-lifetime facts — working directory, git status,
 platform, OS version — plus the model name, id and knowledge cutoff when
