@@ -11,9 +11,7 @@
  *   2. Yarn workspaces marker — package.json with a `workspaces` field
  *   3. Git repository root — `.git` directory
  *   4. Project markers — `langgraph.json` or `CLAUDE.md` at the root
- *   5. Legacy directory name — kept for back-compat with the monorepo lift;
- *      no-op in this standalone repo
- *   6. Fall back to `process.cwd()`
+ *   5. Fall back to `process.cwd()`
  *
  * In the standalone @sia-web/agent repo, detection resolves at strategy 1 via
  * the `.git` directory and is then cached for the lifetime of the process.
@@ -130,26 +128,6 @@ export function findProjectRootByMarker(startDir: string): string | null {
 }
 
 /**
- * Find the project root by looking for a directory named "self-improving-agent"
- * walking up from the given start directory.
- *
- * @param startDir - Directory to start searching from
- * @returns Absolute path to project root, or null if not found
- */
-export function findProjectRootByName(startDir: string): string | null {
-  let current = startDir;
-
-  while (current !== path.dirname(current)) {
-    if (path.basename(current) === "self-improving-agent") {
-      return current;
-    }
-    current = path.dirname(current);
-  }
-
-  return null;
-}
-
-/**
  * Find the project root by walking up from the directory containing this module.
  * This strategy works well when the module is in src/utils/ or similar.
  *
@@ -188,9 +166,6 @@ export function findProjectRootFromModule(): string | null {
     result = findProjectRootByMarker(moduleDir);
     if (result) return result;
 
-    result = findProjectRootByName(moduleDir);
-    if (result) return result;
-
     return null;
   } catch {
     // If import.meta.url is not available, return null
@@ -207,9 +182,7 @@ export function findProjectRootFromModule(): string | null {
  *   2. Yarn workspaces marker — package.json with a `workspaces` field
  *   3. Git repository root — `.git` directory
  *   4. Project markers — `langgraph.json` or `CLAUDE.md`
- *   5. Legacy directory name — back-compat with the monorepo lift; no-op in
- *      the standalone repo (`findProjectRootByName` returns null)
- *   6. Fall back to `process.cwd()`
+ *   5. Fall back to `process.cwd()`
  *
  * Result is cached to avoid repeated filesystem lookups.
  *
@@ -257,14 +230,7 @@ export function getProjectRoot(): string {
     return cachedProjectRoot;
   }
 
-  // Strategy 5: By directory name
-  const fromName = findProjectRootByName(cwd);
-  if (fromName) {
-    cachedProjectRoot = fromName;
-    return cachedProjectRoot;
-  }
-
-  // Strategy 6: Fall back to cwd
+  // Strategy 5: Fall back to cwd
   cachedProjectRoot = cwd;
   return cachedProjectRoot;
 }
@@ -363,8 +329,6 @@ export function getPathDiagnostics(): {
     fs.existsSync(path.join(projectRoot, "CLAUDE.md"))
   ) {
     detectionStrategy = "project marker (langgraph.json or CLAUDE.md)";
-  } else if (path.basename(projectRoot) === "self-improving-agent") {
-    detectionStrategy = "directory name (self-improving-agent)";
   } else {
     detectionStrategy = "fallback (process.cwd)";
   }

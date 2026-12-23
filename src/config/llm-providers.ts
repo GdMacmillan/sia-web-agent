@@ -9,8 +9,8 @@
  * so existing OPENROUTER_* env vars work without changes.
  *
  * Agent-side source of truth for the provider list, env-var prefixes, and
- * preset metadata. A host that validates provider names keeps its own copy
- * of this list; keep both in sync.
+ * preset metadata. Hosts that validate `LLM_PROVIDER` should accept exactly these
+ * names.
  */
 
 export const LLM_PROVIDERS = [

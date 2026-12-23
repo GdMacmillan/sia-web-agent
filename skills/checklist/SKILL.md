@@ -3,7 +3,6 @@ name: checklist
 description: Dependency-aware checklist tools for coordinating multi-step workflows with blocking enforcement and cycle prevention.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.0.0"
 ---
 

@@ -345,7 +345,7 @@ export interface SearchEntitiesInput {
  * Statuses default search hides: forgetting writes `forgotten`; `merged` is
  * the legacy consolidation marker. `archived` is deliberately NOT here —
  * consolidation also writes it on merged sources, but agents archive by hand
- * too and component_version lineage that was wrongly archived (AGI-579 B2)
+ * too and component_version lineage that was wrongly archived
  * must stay findable until it is restored. An explicit `status` filter
  * bypasses the exclusion so a caller can still ask for them.
  */
@@ -447,7 +447,7 @@ export interface ListEntitiesResult {
 /**
  * Build the `MATCH CONVERSATIONS RECENT` query. The graph-memory server
  * filters and pages over the whole workspace and reports the pre-paging match
- * count as `metadata.total` (AGI-579). Values are double-quoted; a `"` cannot
+ * count as `metadata.total`. Values are double-quoted; a `"` cannot
  * be escaped in the DSL so it is dropped from the value.
  */
 function buildRecentQuery(
@@ -489,7 +489,7 @@ export async function listEntities(
     .filter((e): e is StoredEntityShape => !!e);
 
   // The server filters and pages and says so by returning `total`. Filtering
-  // again here is idempotent. A server that predates AGI-579 ignores the
+  // again here is idempotent. An older server ignores the
   // clauses and returns the newest `limit` nodes unfiltered, so there the
   // client filters (best effort) and `total` is what it could see.
   const serverTotal = (wireResp.metadata as Record<string, unknown> | undefined)

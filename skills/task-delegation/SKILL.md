@@ -6,7 +6,6 @@ description: |
   delegation. Triggers on complex multi-step tasks.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.0.0"
 ---
 

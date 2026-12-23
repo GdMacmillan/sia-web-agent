@@ -5,7 +5,6 @@ description: |
   graph memory for accumulated learnings. All tasks are about yourself.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "2.1.0"
 ---
 

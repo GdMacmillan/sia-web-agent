@@ -17,7 +17,7 @@
  *     timeout, malformed response — can never alter or reject what the
  *     tool returned. Worst case is an unchanged result.
  *   - **Standalone-safe.** The agent must run on a bare LangGraph server
- *     with no host daemon and no workspace, where graph memory simply is
+ *     with no host and no workspace, where graph memory simply is
  *     not there. The adapter is resolved lazily on the first eligible
  *     call; if that fails, or the very first lookup fails, the
  *     middleware latches off for the life of the process and passes

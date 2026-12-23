@@ -139,7 +139,7 @@ describe("buildSelfTaskBriefing", () => {
     expect(lines[BRIEFING_LINEAGE_LIMIT - 1]).toMatch(/^- c@0\.0\.2 /);
     expect(briefing).toContain(`## Known failure modes — written by your keeper\n${FAILURE_MODES_NONE}`);
     expect(briefing).toContain(
-      "## Refusal record — the platform's account of every refusal and outcome (version 1)\n# Record",
+      "## Refusal record — the host's account of every refusal and outcome (version 1)\n# Record",
     );
   });
 
@@ -155,7 +155,7 @@ describe("buildSelfTaskBriefing", () => {
         BRIEFING_INTRO,
         `## Your recent component versions (newest first)\n${LINEAGE_NONE}`,
         "## Known failure modes — written by your keeper (updated 2026-10-13)\nOver-builds.",
-        "## Refusal record — the platform's account of every refusal and outcome (version 4, the last copy read)\nR",
+        "## Refusal record — the host's account of every refusal and outcome (version 4, the last copy read)\nR",
       ].join("\n\n"),
     );
   });

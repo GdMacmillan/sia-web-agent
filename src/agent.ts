@@ -400,7 +400,7 @@ export async function createDeepAgent<
   // Retries transient LLM errors with exponential backoff before cost tracking sees them
   const autoContinueMiddleware = createAutoContinueMiddleware();
 
-  // Emit raw token-usage events to the host, which computes the cost
+  // Emit raw token-usage events to the host (the agent reports tokens, not cost)
   const usageEventsMiddleware = createUsageEventsMiddleware();
 
   // Opt-in QuickJS `eval` code interpreter (parallel subagent fan-out +
@@ -425,7 +425,7 @@ export async function createDeepAgent<
     autoContinueMiddleware,
     // Detect OR cap exhaustion (429+key_limit) and dispatch cap_exhausted
     capExhaustionMiddleware,
-    // Emit raw token-usage events to the host, which computes the cost
+    // Emit raw token-usage events to the host (the agent reports tokens, not cost)
     usageEventsMiddleware,
     // Provides todo list management capabilities for tracking tasks
     todoListMiddleware(),
@@ -495,7 +495,7 @@ export async function createDeepAgent<
     autoContinueMiddleware,
     // Subagent middleware: Detect OR cap exhaustion
     capExhaustionMiddleware,
-    // Subagent middleware: Emit raw token-usage events to siad (AGI-268)
+    // Subagent middleware: Emit raw token-usage events to the host
     usageEventsMiddleware,
     // Subagent middleware: Todo list management
     todoListMiddleware(),

@@ -197,8 +197,8 @@ describe("HyDE", () => {
       expect(result.document).toContain("Hypothetical document");
       expect(result.cached).toBe(false);
 
-      // AGI-312: the usage-envelope callback handler is attached so this
-      // side-channel call emits a raw usage row.
+      // The usage-envelope callback handler is attached so this
+      // side-channel call emits a raw usage envelope.
       const config0 = mockInvoke.mock.calls[0]?.[1] as
         | { callbacks?: Array<{ name?: string }> }
         | undefined;

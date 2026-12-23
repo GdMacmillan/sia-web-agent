@@ -6,7 +6,7 @@
  *
  * Used by:
  * - Integration tests
- * - Web UI for conversational chat interface
+ * - Applications that embed the agent
  */
 
 import type { BaseLanguageModel } from "@langchain/core/language_models/base";

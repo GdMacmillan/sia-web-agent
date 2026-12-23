@@ -1,5 +1,5 @@
 /**
- * Loopback calls to the host that spawned the agent: where it listens and
+ * Calls to the host that spawned the agent: where it listens and
  * how a request is authenticated. See `docs/HOST_CONTRACT.md` §1.6.
  *
  * The bearer is the agent's own host token. It is attached here and nowhere

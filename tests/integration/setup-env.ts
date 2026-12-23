@@ -2,19 +2,13 @@
  * Setup file to load environment variables for integration tests
  *
  * Priority order:
- * 1. packages/agent/.env (agent-specific config)
- * 2. root .env (shared fallback)
+ * 1. the repo's .env
  */
 import dotenv from "dotenv";
 import * as path from "path";
 
-// Load agent-specific config first
 const agentEnvPath = path.resolve(process.cwd(), ".env");
 dotenv.config({ path: agentEnvPath });
-
-// Then load root config as fallback (existing vars not overridden)
-const rootEnvPath = path.resolve(process.cwd(), "../../../.env");
-dotenv.config({ path: rootEnvPath });
 
 // Log loaded variables (without exposing secrets)
 console.log("[Integration Tests] Environment loaded:");

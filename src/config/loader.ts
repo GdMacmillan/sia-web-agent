@@ -377,7 +377,7 @@ function loadRuntimeConfig(): RuntimeConfig {
     componentsDir: env("SIA_COMPONENTS_DIR") || undefined,
     serversFile: env("SIA_SERVERS_FILE") || undefined,
     serverUrl: env("SIA_SERVER_URL") || undefined,
-    agentId: env("SIA_AGENT_ID") || "self-improving-agent",
+    agentId: env("SIA_AGENT_ID") || "sia-agent",
     agentName: env("SIA_AGENT_NAME") || "Self-Improving Agent",
     workspaceId: env("SIA_WORKSPACE_ID") || undefined,
     modelName: env("SIA_MODEL_NAME")?.trim() || undefined,

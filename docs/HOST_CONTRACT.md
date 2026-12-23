@@ -4,20 +4,19 @@ The agent is designed to be portable. It depends on the host (the process
 that spawns it) for three things only:
 
 1. A set of **environment variables** stamped at spawn time.
-2. One **loopback HTTP endpoint** the agent can POST usage events to.
-3. One **loopback RPC endpoint** the graph-memory adapter calls (§3).
+2. One **HTTP endpoint** the agent can POST usage events to.
+3. One **RPC endpoint** the graph-memory adapter calls (§3).
    Optional: without it the agent runs with graph memory unavailable.
-   The same loopback API optionally carries chat, component status and
+   The same API optionally carries chat, component status and
    upstream egress (§3.4–§3.7).
 
 Anything beyond that — DB connections, message buses, deployment topology —
 is the host's concern, not the agent's. A host that honors this contract
-can run the agent without any of the rest of the sia-web stack.
+can run the agent.
 
-This document is the source of truth for that contract. The reference
-implementation is **siad** (Go daemon, lives in the `sia-web` monorepo);
-any other host that wants to manage SIA agents must produce the same
-env-var shape and accept the same HTTP requests.
+This document is the source of truth for that contract. Any host that
+wants to manage SIA agents must produce the same env-var shape and accept
+the same HTTP requests.
 
 ---
 
@@ -91,8 +90,8 @@ about the model and the machine it runs on:
 
 | Variable | Purpose | Required |
 |---|---|---|
-| `SIA_WORKSPACE_ID` | Tenant scope. Echoed in usage-event payloads; the host validates the echo as defense-in-depth. | Required iff `SIAD_EVENTS_URL` is set |
-| `SIA_AGENT_ID` | Stable agent identifier. Echoed in usage-event payloads; the host scopes the per-spawn bearer token to it. Defaults to `"self-improving-agent"` when unset. | Required iff `SIAD_EVENTS_URL` is set |
+| `SIA_WORKSPACE_ID` | Tenant scope. Echoed in usage-event payloads. | Required iff `SIAD_EVENTS_URL` is set |
+| `SIA_AGENT_ID` | Stable agent identifier. Echoed in usage-event payloads. Defaults to `"sia-agent"` when unset. | Required iff `SIAD_EVENTS_URL` is set |
 | `SIA_MODEL_NAME` | Display name of the orchestrator model the host configured. Stated in the system prompt; omitted when unset. | No |
 | `SIA_MODEL_KNOWLEDGE_CUTOFF` | That model's training cutoff, free text (e.g. `January 2025`). Stated in the system prompt; omitted when unset. | No |
 | `SIA_NODE_ID` | The machine the agent runs on, as the host names it. Stated in the system prompt's environment block; omitted when unset. | No |
@@ -111,9 +110,6 @@ must not change during the process's life — anything that can change while
 the agent runs (source drift, the upstreams on offer) is read per request
 instead (§3.5, §3.7). `LLM_PROVIDER` (§1.1) is stated in the same block.
 
-A host may also stamp `SIA_OWNER_USER_ID` for its own bookkeeping. The
-agent does not read it and won't object to it.
-
 For standalone OSS use, both can be left unset — the usage-events
 callback no-ops and the agent boots with the default `SIA_AGENT_ID`.
 
@@ -121,28 +117,18 @@ callback no-ops and the agent boots with the default `SIA_AGENT_ID`.
 
 | Variable | Purpose | Required |
 |---|---|---|
-| `SIAD_EVENTS_URL` | Full URL of the host's usage-events endpoint. Convention: `http://127.0.0.1:{port}/v1/agent/events/usage`. When unset, the agent's usage-events middleware no-ops. | No |
-| `SIAD_LOCAL_TOKEN` | Bearer token the agent presents on every POST. The host mints a fresh token per spawn and validates it on the way back in. | Required iff `SIAD_EVENTS_URL` is set |
+| `SIAD_EVENTS_URL` | Full URL of the host's usage-events endpoint. When unset, the agent's usage-events middleware no-ops. | No |
+| `SIAD_LOCAL_TOKEN` | Bearer token the agent presents on every POST. | Required iff `SIAD_EVENTS_URL` is set |
 
 The agent's middleware skips the POST entirely if either variable is
 unset — there is no "send anyway and see what happens" fallback. When a
 host wants telemetry, it MUST stamp both. Best-effort: cost tracking
 never blocks the agent regardless.
 
-### 1.4 Stamping rules (for host implementers)
+### 1.4 Assembling the environment (for host implementers)
 
-Order of precedence (last write wins):
-
-1. `os.Environ()` of the host process (inherits its own env).
-2. `SIA_AGENT_ID` (set by the host from its own state).
-3. Per-agent runtime config the host fetched ahead of spawn (LLM keys, model selections, etc.).
-4. `SIAD_LOCAL_TOKEN`, `SIAD_EVENTS_URL` (minted/built per spawn).
-5. Operator overrides (always last; operator wins).
-
-The reference implementation mints `SIAD_LOCAL_TOKEN` from 32 bytes of
-`crypto/rand`, hex-encoded (256-bit entropy), and stores it in an in-memory
-registry keyed by `SIA_AGENT_ID` for the lifetime of the child process.
-Tokens are dropped when the child exits.
+The agent reads only `process.env`. How a host assembles that environment
+is the host's choice.
 
 ### 1.5 Component roots (optional)
 
@@ -172,14 +158,14 @@ find it.
 
 | Variable | Purpose | Required |
 |---|---|---|
-| `SIA_DAEMON_URL` | Base URL of the host's loopback API. Defaults to `http://127.0.0.1:7700`. | No |
+| `SIA_DAEMON_URL` | Base URL of the host's API. Defaults to `http://127.0.0.1:7700`. | No |
 | `SIA_DAEMON_TOKEN` | The agent's own bearer token for that API. Empty disables graph memory and `deps.host` (calls are refused before they are sent). | Required iff graph memory or host upstreams should work |
 
 The one base URL and token serve every agent → host call: graph memory
 (`POST /rpc/call`, §3.1), the optional chat endpoints (§3.4) and egress
 to host-configured upstreams (`/egress`, §3.7). The token identifies the
-agent to its host; it is not a credential for anything beyond the host,
-and the host must not accept it anywhere but its agent-facing routes.
+agent to its host; it is not a credential for anything beyond the host.
+A host SHOULD accept this token only on the routes listed here.
 
 ### 1.7 Own server (optional)
 
@@ -258,13 +244,12 @@ agent's skills may look for that name.
 
 ---
 
-## 2. Loopback HTTP endpoint (agent → host at invoke)
+## 2. HTTP endpoint (agent → host at invoke)
 
 The agent's usage-events middleware (`src/middleware/usage-events.ts`)
 fires after every LLM completion and POSTs raw token counts to the host.
-The host enriches with its own context (userId, nodeId, version stamp),
-republishes onto whatever message bus it uses, and computes cost
-host-side.
+What the host does with an accepted event is its own concern; the agent
+computes no cost.
 
 A component that makes a paid call which is not a chat completion (an image
 generation or a watched video, for example) reports it through the same
@@ -360,9 +345,9 @@ these fields: they are never present on it.
 | Status | Meaning | Agent action |
 |---|---|---|
 | `202 Accepted` | Host enqueued the event for async processing. | Continue. |
-| `400 Bad Request` | Body invalid, required field missing, or `workspaceId` echo did not match the spawn's workspace. | Log + drop. |
-| `401 Unauthorized` | Missing/wrong bearer, or `agentId` is not in the host's per-spawn registry. | Log + drop. |
-| `503 Service Unavailable` | Host accepted the request but its downstream (message bus, DB) failed. | Log + drop. |
+| `400 Bad Request` | Body invalid or a required field missing. | Log + drop. |
+| `401 Unauthorized` | Missing or wrong bearer token. | Log + drop. |
+| `503 Service Unavailable` | The host could not accept the event. | Log + drop. |
 
 ### 2.5 Failure handling
 
@@ -382,7 +367,7 @@ the host side after `202` — the agent will not redeliver.
 ## 3. Host RPC endpoint (agent → host, graph memory)
 
 The graph-memory tools call the host through one adapter,
-`SiadGraphMemoryAdapter` (`src/tools/siad-graph-memory-adapter.ts`), which
+`HostGraphMemoryAdapter` (`src/tools/host-graph-memory-adapter.ts`), which
 implements the transport-free `IGraphMemoryAdapter` interface. The adapter
 is the only place in the agent that knows about this endpoint; the tools,
 the search-augmentation middleware, and knowledge formation all go through
@@ -413,8 +398,8 @@ Content-Type: application/json
 ```
 
 `schemaHash` and `verbHash` are compiled into the agent from the vendored
-service definition (`src/vendor/svc-rpc/graph-memory/`). The host compares
-them against the definition it serves and refuses a mismatch.
+service definition (`src/vendor/svc-rpc/graph-memory/`). A host may
+refuse a mismatch.
 
 ### 3.2 Response
 
@@ -429,7 +414,7 @@ them against the definition it serves and refuses a mismatch.
 | network error / timeout | throws `host network error for <verb>` |
 | non-`200` status | throws `host returned <status> for <verb>` |
 | `200` with non-JSON body | throws |
-| `ok: false` | throws `<verb> failed [<code>]: <message>` |
+| `ok: false` | throws `<service>.<serviceVersion>.<verb> failed [<code>]: <message>` |
 
 Every throw surfaces to the tool as a string result; graph-memory
 failures never crash a run. The adapter has no retry.
@@ -549,7 +534,7 @@ the agent's side either way. The agent does not depend on the answer.
 The agent reads the host's view of its components to learn what became of
 the versions it prepared (`COMPONENTS.md` §6, *Lineage*), and of its own
 source tree to learn whether it has drifted from what the host staged. The
-endpoint is loopback and read-only; the agent sends its bearer
+endpoint is read-only; the agent sends its bearer
 (`SIA_DAEMON_TOKEN`) when it has one, and a host may answer it a reduced
 view.
 
@@ -623,7 +608,7 @@ and the server the agent runs inside serves it.
 
 ```
 POST {SIA_SERVER_URL}/components/outcome
-Authorization: Bearer <the token the host gates agent-side routes with>
+Authorization: Bearer <token agreed between the host and the agent's server>
 Content-Type: application/json
 
 {
@@ -710,13 +695,12 @@ host's owner to configure it` before sending anything.
 
 Two read-only calls over the same RPC endpoint as §3 (service `db`,
 version `v1`), each sent through `callHostRpc` (`src/utils/host-rpc.ts`)
-with a 2.5 s deadline. Their verb hashes are vendored in
-`src/vendor/svc-rpc/db/knowledge-hashes.ts`; the host regenerates them from
-its service definition and rejects a call whose hash is stale.
+with a 2.5 s deadline. Their verb hashes are pinned in
+`src/vendor/svc-rpc/db/knowledge-hashes.ts`; a host may refuse a stale hash.
 
 | Verb | Payload | Answer |
 |---|---|---|
-| `knowledge.refusal-record` | `{}` | `{ "version": 1, "markdown": "…" }` — the platform's account of every refusal code and outcome a keeper decision can meet, who says it and what to do about it. |
+| `knowledge.refusal-record` | `{}` | `{ "version": 1, "markdown": "…" }` — the host's account of every refusal code and outcome a keeper decision can meet, who says it and what to do about it. |
 | `knowledge.failure-modes.get` | `{}` | `{ "body": "…" \| null, "updatedAt": "…" \| null }` — what the agent's keeper wrote about how this agent tends to fail; `null` when nothing has been written. |
 
 The failure-modes payload is empty on purpose: the host **must** fill in
@@ -735,7 +719,7 @@ Four read-only calls over the same RPC endpoint as §3 (service `logs`,
 version `v1`), one per tool in `src/tools/log-tools.ts`. The agent sends the
 tool's arguments untouched as the payload (only keys the model left out are
 dropped) and a deadline of 30 s. It sends a fixed placeholder `schemaHash`
-and no `verbHash`; the host does not check either for this service.
+and no `verbHash`.
 
 | Verb | Tool | Payload (the tool's arguments) |
 |---|---|---|
@@ -748,14 +732,10 @@ The reply payload is `{ "text": "…", "isError": false }`. `text` is the
 tool result (JSON text); the agent returns it unchanged whether or not
 `isError` is set, because the text already says what was wrong.
 
-The host reads the arguments the way a person or a model writes them (a list
-given as one string, a number given as digits, a span such as `15m`), applies
-the limits (search and tail at most 200 records, default 100; context at
-most 100 lines each side, default 20; summarize at most 200 groups, default
-20) and **decides the read scope from who is calling**: the logs of the
-machine the agent runs on, already scrubbed of secrets there, and no other
-machine's. The agent has no way to name a scope, and the host must ignore
-any it is sent.
+The agent's tool schemas apply these limits: search and tail return at
+most 200 records (default 100); context at most 100 lines each side
+(default 20); summarize at most 200 groups (default 20). The host applies its
+own limits and read scope; the agent cannot name a scope.
 
 A host that does not offer the service answers HTTP 403 ("service not
 allowed"). The agent turns that into a sentence saying the host does not
@@ -765,25 +745,18 @@ plain sentence and never as an exception.
 
 ---
 
-## 4. Security model
+## 4. Security
 
-- **Loopback only.** The host binds the events endpoint to `127.0.0.1`.
-  Other machines cannot reach it.
-- **Per-spawn bearer.** `SIAD_LOCAL_TOKEN` rotates on every agent spawn.
-  A compromised agent process cannot impersonate a different agent on
-  the same host.
-- **Workspace echo.** The agent sends its `workspaceId` in the body; the
-  host validates it matches the workspace the agent was spawned for.
-- **Constant-time compare.** Reference implementation uses
-  `subtle.ConstantTimeCompare` on the bearer to prevent timing oracles.
+- A host SHOULD expose these endpoints only to the agent process.
+- Treat `SIAD_LOCAL_TOKEN` and `SIA_DAEMON_TOKEN` as secrets scoped to this
+  agent process.
 - **Credentials stay with the host.** Upstream credentials (§3.7) are
   injected by the host on the way out and scrubbed from what comes back;
   the agent can use an upstream but never holds its credential, and none
   is ever placed in the agent's env.
 
-The agent does not sign payloads, does not establish a TLS session
-(loopback), and does not persist credentials. All trust derives from the
-host having stamped the right token at spawn time.
+The agent sends payloads unsigned over whatever scheme the URL names and
+stores no credentials.
 
 ---
 
@@ -794,13 +767,12 @@ Explicitly out of scope of this contract:
 - **No DB connection.** The agent never reads or writes to any database.
   Configuration (LLM keys, model selections) reaches the agent via env;
   if the host stores those in a DB, the host fetches and stamps them.
-- **No message bus client.** The agent does not connect to NATS, Kafka,
-  or any other broker. Telemetry leaves the agent only via the loopback
-  POST.
+- **No message bus client.** The agent does not connect to any message
+  broker. Telemetry leaves the agent only via the usage-events POST.
 - **No service discovery.** The agent does not look up the host by DNS,
   IP, or registry. The host gives it a URL or it stays silent.
 - **No file-system handshake.** No shared sockets, no PID files, no
-  `~/.siad/`-style state. The one on-disk surface is the component roots
+  host state directory. The one on-disk surface is the component roots
   of §1.5, and only when the host chooses to stamp them.
 
 A host that satisfies §1 + §2 above is sufficient; §3 adds graph memory
@@ -809,17 +781,7 @@ Anything more is implementation detail.
 
 ---
 
-## 6. Reference implementation pointers
-
-For implementers studying siad (in the `sia-web` monorepo):
-
-- Env stamping: `packages/siad/internal/process/manager.go` — `Start()`,
-  `mintLoopbackToken()`.
-- HTTP handler: `packages/siad/internal/chatbridge/publisher.go` —
-  `handleAgentUsageEvent`, `agentUsageEventRequest`.
-- Route registration: `packages/siad/internal/chatbridge/bridge.go`.
-
-For the agent side (this repo):
+## 6. Agent-side pointers
 
 - Middleware: `src/middleware/usage-events.ts` —
   `createUsageEventsMiddleware`.

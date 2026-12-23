@@ -28,9 +28,9 @@ const base = {
   url: "http://127.0.0.1:7700",
   token: "tok",
   workspaceId: "ws-1",
-  service: "db",
+  service: "example",
   serviceVersion: "v1",
-  verb: "knowledge.thing",
+  verb: "items.get",
   schemaHash: "s".repeat(64),
   payload: { a: 1 },
   deadlineMs: 2_500,
@@ -40,7 +40,15 @@ const base = {
 describe("callHostRpc", () => {
   it("posts the envelope with the bearer and the verb hash", async () => {
     const { seen, fetchImpl } = fake(
-      () => new Response(JSON.stringify({ version: 1, id: "req-1", ok: true, payload: { x: 2 } })),
+      () =>
+        new Response(
+          JSON.stringify({
+            version: 1,
+            id: "req-1",
+            ok: true,
+            payload: { x: 2 },
+          }),
+        ),
     );
     const before = Date.now();
     const out = await callHostRpc<{ a: number }, { x: number }>({
@@ -57,9 +65,9 @@ describe("callHostRpc", () => {
       version: 1,
       id: "req-1",
       workspaceId: "ws-1",
-      service: "db",
+      service: "example",
       serviceVersion: "v1",
-      verb: "knowledge.thing",
+      verb: "items.get",
       schemaHash: "s".repeat(64),
       verbHash: "v".repeat(64),
       replyTo: "_INBOX.agent",
@@ -70,7 +78,10 @@ describe("callHostRpc", () => {
 
   it("omits an empty verb hash", async () => {
     const { seen, fetchImpl } = fake(
-      () => new Response(JSON.stringify({ version: 1, id: "req-1", ok: true, payload: null })),
+      () =>
+        new Response(
+          JSON.stringify({ version: 1, id: "req-1", ok: true, payload: null }),
+        ),
     );
     await callHostRpc({ ...base, verbHash: "", fetchImpl });
     expect("verbHash" in seen[0].body).toBe(false);
@@ -84,21 +95,33 @@ describe("callHostRpc", () => {
             version: 1,
             id: "req-1",
             ok: false,
-            error: { code: "FAILED_PRECONDITION", message: "stale verb hash", retryable: false },
+            error: {
+              code: "FAILED_PRECONDITION",
+              message: "stale verb hash",
+              retryable: false,
+            },
           }),
         ),
     );
     await expect(callHostRpc({ ...base, fetchImpl })).rejects.toThrow(
-      "svc.db.v1.knowledge.thing failed [FAILED_PRECONDITION]: stale verb hash",
+      "example.v1.items.get failed [FAILED_PRECONDITION]: stale verb hash",
     );
   });
 
   it("throws on a non-200 status, a non-JSON body and a network error", async () => {
     await expect(
-      callHostRpc({ ...base, errorPrefix: "p", fetchImpl: fake(() => new Response("no", { status: 403 })).fetchImpl }),
-    ).rejects.toThrow("p: host returned 403 for knowledge.thing");
+      callHostRpc({
+        ...base,
+        errorPrefix: "p",
+        fetchImpl: fake(() => new Response("no", { status: 403 })).fetchImpl,
+      }),
+    ).rejects.toThrow("p: host returned 403 for items.get");
     await expect(
-      callHostRpc({ ...base, errorPrefix: "p", fetchImpl: fake(() => new Response("not json")).fetchImpl }),
+      callHostRpc({
+        ...base,
+        errorPrefix: "p",
+        fetchImpl: fake(() => new Response("not json")).fetchImpl,
+      }),
     ).rejects.toThrow(/p: host returned 200 with non-JSON body/);
     await expect(
       callHostRpc({
@@ -108,6 +131,6 @@ describe("callHostRpc", () => {
           throw new Error("ECONNREFUSED");
         }).fetchImpl,
       }),
-    ).rejects.toThrow("p: host network error for knowledge.thing: ECONNREFUSED");
+    ).rejects.toThrow("p: host network error for items.get: ECONNREFUSED");
   });
 });

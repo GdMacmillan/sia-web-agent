@@ -1,7 +1,7 @@
 /**
  * Provider-switch tests for the chat-model factories.
  *
- * The migration in this branch (AGI-235 follow-up) routes OpenRouter calls
+ * OpenRouter calls are routed
  * through `@langchain/openrouter`'s `ChatOpenRouter` instead of
  * `@langchain/openai`'s `ChatOpenAI`. Other providers stay on `ChatOpenAI`.
  * These tests pin that behavior so future config changes don't silently

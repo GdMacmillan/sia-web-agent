@@ -1,15 +1,12 @@
 /**
  * The log tools: `search_logs`, `tail_logs`, `get_log_context` and
- * `summarize_log_errors`, the same four, with the same names and parameters,
- * that an operator has. They mirror `memory-tools.ts` in spirit: thin
+ * `summarize_log_errors`. They mirror `memory-tools.ts` in spirit: thin
  * pass-throughs.
  *
  * The agent parses nothing. It sends the arguments exactly as the model gave
  * them to the host's service-call endpoint (`docs/HOST_CONTRACT.md` §3.9) and
  * returns the text the host answers with. The host reads spans, levels and
- * lists, applies the limits and decides what may be read: the logs of the
- * machine this agent runs on and no other machine's. The agent cannot name a
- * scope.
+ * lists and applies the limits; the agent cannot name a scope.
  *
  * A tool never throws. No host token, no workspace, a refusal, a network
  * failure or a deadline each come back as one plain sentence.
@@ -26,9 +23,8 @@ export const LOGS_SERVICE = "logs";
 export const LOGS_SERVICE_VERSION = "v1";
 
 /**
- * `callHostRpc` requires a schema hash. The host does not check one for the
- * logs service, so this is a fixed, named placeholder and not a digest of
- * anything.
+ * `callHostRpc` requires a schema hash. The logs service takes no schema hash, so
+ * this is a fixed placeholder.
  */
 export const LOGS_SCHEMA_HASH_UNCHECKED = "unchecked";
 
@@ -63,7 +59,7 @@ function filterShape(agentHint: string) {
     node_ids: list.optional().describe("Machine ids. Omit for yours."),
     agent_ids: list.optional().describe(agentHint),
     level: z.string().optional().describe("Lowest level: debug to fatal."),
-    sources: list.optional().describe("siad, sia, agent or process."),
+    sources: list.optional().describe("siad (the host), sia, agent or process."),
     thread_id: z.string().optional(),
     run_id: z.string().optional(),
     event_name: z.string().optional().describe('Event, e.g. "run.end".'),
@@ -81,11 +77,11 @@ const windowShape = {
 };
 
 const SCOPE =
-  "Reads this machine's logs only (node daemon, agent server, every agent on it; secrets redacted).";
+  "Reads this machine's logs only (host process, agent server, every agent on it; secrets redacted).";
 
 function agentHint(agentId: string | undefined): string {
   const own = agentId ? `You are "${agentId}". ` : "";
-  return `${own}Agent ids; "_node" is the node daemon.`;
+  return `${own}Agent ids; "_node" is the host process.`;
 }
 
 function resolveWorkspaceId(opts: LogToolOptions): string {

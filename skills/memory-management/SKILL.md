@@ -3,7 +3,6 @@ name: memory-management
 description: Memory tools reference covering entity types, relationship types, search strategies, and knowledge management best practices.
 license: MIT
 metadata:
-  author: self-improving-agent
   version: "1.0.0"
 ---
 

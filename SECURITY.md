@@ -45,7 +45,7 @@ host, not this code, is in a position to:
   secrets that belong to the host (API keys, credentials, tokens) out of its own environment.
 - Broker outbound network access rather than handing the agent raw credentials for the services it
   talks to, so a compromised agent process never holds a real upstream secret it could leak.
-- Authenticate any loopback or local API the host exposes to the agent, so the agent can't use its
+- Authenticate any local API the host exposes to the agent, so the agent can't use its
   own process to reach the host's privileged operations.
 
 If you're embedding this agent and want to make claims to your own users about what it can and
@@ -57,33 +57,16 @@ exfiltrating anything it can read through its own LLM provider traffic (the mode
 an unavoidable channel for anything the agent has read, no matter how the rest of the process is
 confined).
 
-## When the reference host runs it
+## Running under a host
 
-The reference host, `siad` (see [`docs/HOST_CONTRACT.md`](docs/HOST_CONTRACT.md)), applies each
-of the controls above at its own spawn point. What that buys depends on the operating system:
-
-| Platform | What the host enforces around the agent's whole process tree                                                                                                                                                                                                                                                               |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS    | A generated Seatbelt profile: reads limited to system paths plus the agent's own tree, writes limited to its source tree, component store and a private temp dir, and network limited to loopback on the host's port and the agent's own. Reported as `enforced`.                                                         |
-| Linux    | Landlock + seccomp, plus user and mount namespaces where the kernel allows them. Files are fenced on any Landlock-capable kernel; outbound TCP is restricted by port only on Landlock ABI 4+ (kernel 6.7+); local sockets outside the agent's tree are hidden by the namespace tier or, on ABI 9+, by Landlock. Reported as `partial`. |
-| Windows  | No OS sandbox yet. The curated environment and authenticated local API still apply, but a shell command can read anything the user account can — including the host's own files — so neither is a boundary against a hostile agent. Reported as `not_enforced`.                                                         |
-
-On every platform the host gives the agent an allowlisted environment with no upstream API keys:
-the agent's LLM and search clients point at the host (`{PREFIX}_BASE_URL`, `TAVILY_BASE_URL`),
-which injects the real key on the way out. Credentials for the other APIs a component calls are
-held the same way: the host configures each as a named upstream, and the agent gets the use of it
-through the host's egress route (`deps.host.fetch`, [`docs/HOST_CONTRACT.md`](docs/HOST_CONTRACT.md)
-§3.7) — never the value, which the host also scrubs from every response. Where there is no OS
-sandbox (Windows, above) the host's own credential store is as readable as any of its files, so
-this keeps credentials out of the agent's env and conversation but is not a boundary against a
-hostile agent. The agent's bearer token is scoped to that one agent and refused on the host's administrative routes, including the one that accepts a new component
-version. The host reports each agent's sandbox status and any gaps it knows of, so a weaker
-posture is visible rather than silent.
-
-If you are a SIA user rather than someone embedding this repo, the plain-language version — and
-how to check your own machine — is at <https://sia-web.fly.dev/docs/security>. The full threat
-model for the hosted platform (what is protected, from whom, per-OS guarantees and accepted gaps)
-is at <https://sia-web.fly.dev/docs/security-model>.
+A host can report its confinement posture to the agent with `SIA_SANDBOX_STATUS` (for example
+`enforced`, `partial` or `not_enforced`) and `SIA_SANDBOX_MECHANISM` (what does the confining); the
+agent states both in its environment block and never invents them. A host can keep upstream API keys
+out of the agent's environment by pointing `{PREFIX}_BASE_URL` and `TAVILY_BASE_URL` at a proxy it
+controls, and by brokering other APIs through its `/egress` route
+([`docs/HOST_CONTRACT.md`](docs/HOST_CONTRACT.md) §3.7), so the agent gets the use of a credential
+and never the value. A host should also refuse the agent's token on any route that decides a
+component version.
 
 ## Reporting a vulnerability
 
@@ -95,6 +78,4 @@ privately through GitHub's private vulnerability reporting — the repository's 
 <https://github.com/gdmacmillan/sia-web-agent/security/advisories/new>. Only the maintainers can
 see the report, and we can work on a fix with you there before anything is published.
 
-If the gap is in the hosted SIA platform rather than in this repository, you can also use **Report
-a problem** in the SIA app (choose "Something else" and start the description with "Security:").
-Either way reaches the same people.
+Report gaps in a host that runs this agent to that host's maintainers.

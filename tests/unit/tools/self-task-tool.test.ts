@@ -155,7 +155,7 @@ describe("start_self_task", () => {
       sse([{ event: "updates", data: { step: 2 } }]),
     ]);
     const { fetchImpl, captured } = fakeServer({
-      parent: { status: 200, metadata: { channel: "general", type: "chatroom" } },
+      parent: { status: 200, metadata: { channel: "general", type: "conversation" } },
       run: { status: 200, body: stream },
     });
     const tool = createSelfTaskTool({

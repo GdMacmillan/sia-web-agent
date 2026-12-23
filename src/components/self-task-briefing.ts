@@ -8,7 +8,7 @@
  * 1. its own recent component versions, newest first, with outcome, need
  *    and the keeper's reason — read from graph memory;
  * 2. the failure-modes notes its keeper wrote about it — read from the host;
- * 3. the platform's refusal record — read from the host.
+ * 3. the host's refusal record.
  *
  * The versions come from the agent's own components directory; their
  * records come from one graph-memory listing of the entities it produced,
@@ -293,7 +293,7 @@ export function refusalRecordSection(result: RefusalRecord | Unavailable): strin
       ? `${markdown.slice(0, BRIEFING_REFUSAL_RECORD_MAX_CHARS)}\n\n[The record continues; it was cut here for length.]`
       : markdown;
   const heading =
-    "## Refusal record — the platform's account of every refusal and outcome " +
+    "## Refusal record — the host's account of every refusal and outcome " +
     `(version ${result.version}${result.cached ? ", the last copy read" : ""})`;
   return `${heading}\n${capped}`;
 }

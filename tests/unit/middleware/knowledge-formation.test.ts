@@ -1,7 +1,7 @@
 /**
  * Knowledge Formation Middleware Tests
  *
- * Since AGI-227 the middleware's reads/writes go through the
+ * The middleware's reads/writes go through the
  * workspace-bound graph-memory adapter (the same `IGraphMemoryAdapter`
  * the agent tools use), not the legacy direct-HTTP client. Tests inject
  * a stub adapter via the shared `_setMemoryAdapterForTests` seam and

@@ -1119,14 +1119,14 @@ describe("component lineage", () => {
   it("prepare still succeeds when graph memory is unreachable, and says so", async () => {
     const graph = memoryGraph();
     const down = async () => {
-      throw new Error("nats: no responders");
+      throw new Error("host: unavailable");
     };
     (graph.adapter.searchEntities as jest.Mock).mockImplementation(down);
     (graph.adapter.graphQuery as jest.Mock).mockImplementation(down);
     const { tools, reconciler } = build(graph);
     const text = await prepare(tools);
     expect(text).toContain("Prepared hello@0.1.1 from hello@0.1.0");
-    expect(text).toContain("lineage: not recorded — nats: no responders");
+    expect(text).toContain("lineage: not recorded — host: unavailable");
     expect(existsSync(path.join(host, "hello", ".versions", "0.1.1", "component.json"))).toBe(true);
     expect(graph.adapter.storeEntity).not.toHaveBeenCalled();
     expect(reconciler.pending()).toEqual([]);
