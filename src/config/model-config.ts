@@ -218,7 +218,9 @@ export function thinkingBindingFor(model: string) {
  *
  * - `openrouter` → `ChatOpenRouter`, which talks to OpenRouter directly and
  *   never routes a model through OpenAI's Responses API, so every completion
- *   reports OpenRouter's own usage and generation id.
+ *   reports OpenRouter's own usage and generation id. Built as
+ *   `ReasoningChatOpenRouter`, which also sends a model's earlier reasoning
+ *   back to it (`openrouter-reasoning.ts`).
  * - `anthropic` → `ChatAnthropic` on the native Messages API. The SDK sends
  *   the key as `Authorization: Bearer`. `ANTHROPIC_WORKSPACE_ID`, when set,
  *   is sent as `anthropic-workspace-id`. A Claude 5 model also gets
@@ -230,8 +232,9 @@ export async function createModelForEndpoint(
 ): Promise<BaseChatModel> {
   const llm = getConfig().llm;
   if (llm.provider === "openrouter") {
-    const { ChatOpenRouter } = await import("@langchain/openrouter");
-    return new ChatOpenRouter({
+    const { ReasoningChatOpenRouter } =
+      await import("./openrouter-reasoning.js");
+    return new ReasoningChatOpenRouter({
       apiKey: endpoint.apiKey,
       model: endpoint.model,
       baseURL: endpoint.baseUrl,

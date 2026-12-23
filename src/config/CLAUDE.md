@@ -53,6 +53,10 @@ API, `maxTokens` 16384 for every tier). Its base URL has no `/v1`; the SDK
 adds it. `ANTHROPIC_WORKSPACE_ID`, when set, is sent as the
 `anthropic-workspace-id` header.
 
+`openrouter` builds `ReasoningChatOpenRouter` (`openrouter-reasoning.ts`), a
+`ChatOpenRouter` that also sends each reply's reasoning back to the model
+that wrote it. It still reports its name as `ChatOpenRouter`.
+
 ## Model Tier System (NEW)
 
 Instead of mapping models to agent roles, models are mapped to **capability tiers**. Agents then declare which tier they need.

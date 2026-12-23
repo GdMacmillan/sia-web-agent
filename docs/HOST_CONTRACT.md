@@ -10,6 +10,9 @@ that spawns it) for three things only:
    The same API optionally carries chat, component status and
    upstream egress (§3.4–§3.7).
 
+A host that also stores conversations keeps a few message fields as the
+agent produced them (§6).
+
 Anything beyond that — DB connections, message buses, deployment topology —
 is the host's concern, not the agent's. A host that honors this contract
 can run the agent.
@@ -781,7 +784,40 @@ Anything more is implementation detail.
 
 ---
 
-## 6. Agent-side pointers
+## 6. A conversation the host stores
+
+A host that only runs the agent has nothing to do here. A host that stores
+a conversation outside the agent's process and gives it back later (after a
+restart, or on another machine) MUST give each assistant message back with
+these fields as the agent produced them:
+
+| Field | What it is |
+|---|---|
+| `additional_kwargs.reasoning_details` | The model's reasoning for that reply: a list of items, some encrypted or signed. |
+| `additional_kwargs.reasoning_content` | The same reasoning as plain text, when the provider gave one. |
+| `response_metadata.model_name` (or `model`) | The id of the model that wrote the reply. |
+
+The agent sends a reply's reasoning back to the model that wrote it on every
+later request (`ARCHITECTURE.md`, *Earlier reasoning*). The rules for the
+host follow from that:
+
+- **Keep the list whole and in order.** Do not reorder, trim, re-encode or
+  re-serialise the items in a way that changes a value: a provider checks a
+  signed item against the bytes it issued and may refuse the request.
+- **Keep the model id with it.** Without it the agent cannot tell whose
+  reasoning it holds and sends none.
+- **A conversation stored without them still works.** The model then starts
+  from the visible messages alone, as it did before reasoning was kept.
+- **Never show it as conversation.** Reasoning is not part of a message's
+  `content`. A host that renders, searches or exports messages SHOULD leave
+  these fields out of what a person sees, and MUST NOT put them where another
+  reader takes them for something the agent said.
+- **Size.** An item is a few kilobytes for each reply that reasoned, and a
+  long tool run has one per step.
+
+---
+
+## 7. Agent-side pointers
 
 - Middleware: `src/middleware/usage-events.ts` —
   `createUsageEventsMiddleware`.

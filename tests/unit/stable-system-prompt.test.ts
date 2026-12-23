@@ -8,8 +8,10 @@
  * in-history system briefing) arrives as ordinary tagged messages, never as
  * messages of the stored conversation, and that each request starts with the
  * whole of the one before it. No message but a tool result reaches the model
- * with a speaker name, since a provider may turn one into text. A loopback
- * stand-in for the host answers the situation reads.
+ * with a speaker name, since a provider may turn one into text. A reply's
+ * reasoning and the name of the model that wrote it reach every later request
+ * as they were received. A loopback stand-in for the host answers the
+ * situation reads.
  */
 import { describe, it, expect, beforeAll, afterAll, jest } from "@jest/globals";
 import { createServer, type Server } from "node:http";
@@ -41,6 +43,18 @@ const DATE_TAG = '<host-context source="host" kind="date">';
 const SESSION_TAG = '<host-context source="host" kind="skills">';
 const CONVERSATION_TAG = '<host-context source="host" kind="briefing">';
 const SITUATION_TAG = '<host-context source="host" kind="situation">';
+
+/** What a reasoning model returns beside a tool call, and must get back. */
+const REASONING = [
+  {
+    type: "reasoning.text",
+    text: "The todo comes first.",
+    signature: "c2lnbmVk",
+    format: "anthropic-claude-v1",
+    index: 0,
+  },
+];
+const REASONING_MODEL = "vendor/reasoning-model";
 
 /**
  * A chat model that records every request it receives and replays a script
@@ -123,6 +137,11 @@ describe("system prompt stability across turns", () => {
             args: { todos: [{ content: "check", status: "pending" }] },
           },
         ],
+        additional_kwargs: {
+          reasoning_content: "The todo comes first.",
+          reasoning_details: structuredClone(REASONING),
+        },
+        response_metadata: { model_name: REASONING_MODEL },
       }),
     () => new AIMessage("first answer"),
     () => new AIMessage("second answer"),
@@ -282,6 +301,19 @@ describe("system prompt stability across turns", () => {
     for (const message of sent) {
       if (message.getType() === "tool") continue;
       expect(message.name).toBeUndefined();
+    }
+  });
+
+  it("sends a reply's reasoning and model name to every later call as received", () => {
+    for (const messages of model.calls.slice(1)) {
+      const reply = messages.find(
+        (m) => AIMessage.isInstance(m) && (m.tool_calls?.length ?? 0) > 0,
+      );
+      expect(reply?.additional_kwargs.reasoning_details).toEqual(REASONING);
+      expect(reply?.additional_kwargs.reasoning_content).toBe(
+        "The todo comes first.",
+      );
+      expect(reply?.response_metadata.model_name).toBe(REASONING_MODEL);
     }
   });
 

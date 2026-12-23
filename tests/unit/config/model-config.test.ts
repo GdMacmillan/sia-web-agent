@@ -9,6 +9,7 @@
  */
 
 import { jest } from "@jest/globals";
+import { ChatOpenRouter } from "@langchain/openrouter";
 import { resetConfig } from "../../../src/config/loader.js";
 import {
   ANTHROPIC_MAX_OUTPUT_TOKENS,
@@ -55,7 +56,9 @@ describe("createChatModel provider switch", () => {
     resetConfig();
 
     const model = await createChatModel();
-    expect(model.constructor.name).toBe("ChatOpenRouter");
+    // The name the rest of the agent reads, whichever subclass is built.
+    expect(model.getName()).toBe("ChatOpenRouter");
+    expect(model).toBeInstanceOf(ChatOpenRouter);
   });
 
   it("returns a ChatOpenAI instance when LLM_PROVIDER=openai", async () => {
