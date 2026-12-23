@@ -1,9 +1,9 @@
 /**
  * Host Context Middleware Tests
  *
- * The middleware appends a tagged date message as the last message of every
- * model request and re-sends in-history system messages as tagged context
- * messages — on the request only, never in state.
+ * The middleware adds a tagged date message after the latest message and keeps
+ * it there on later requests, and re-sends in-history system messages as
+ * tagged context messages. The conversation in state is never changed.
  */
 
 import { describe, it, expect } from "@jest/globals";
@@ -12,7 +12,6 @@ import {
   HumanMessage,
   SystemMessage,
   ToolMessage,
-  type BaseMessage,
 } from "@langchain/core/messages";
 import {
   createHostContextMiddleware,
@@ -23,24 +22,13 @@ import {
   HOST_CONTEXT_TRUST,
   wrapHostContext,
 } from "../../../src/utils/host-context.js";
+import { sendThrough } from "../helpers/host-notes.js";
 
-async function capture(
-  middleware: ReturnType<typeof createHostContextMiddleware>,
-  messages: BaseMessage[],
-  systemPrompt = "Static system prompt.",
-): Promise<{ messages: BaseMessage[]; systemPrompt?: string }> {
-  let seen: { messages: BaseMessage[]; systemPrompt?: string } = {
-    messages: [],
-  };
-  await middleware.wrapModelCall!(
-    { messages, systemPrompt } as any,
-    (async (req: { messages: BaseMessage[]; systemPrompt?: string }) => {
-      seen = req;
-      return new AIMessage("ok");
-    }) as any,
-  );
-  return seen;
-}
+/** The date note's body for `day`. */
+const dateBody = (day: string) =>
+  `Today's date: ${day}. A later date note replaces this one.`;
+
+const human = (content: string, id: string) => new HumanMessage({ content, id });
 
 describe("wrapHostContext", () => {
   it("wraps a body with its source, kind and trust line", () => {
@@ -106,49 +94,68 @@ describe("formatLocalDate", () => {
 describe("createHostContextMiddleware", () => {
   const fixed = () => new Date(2026, 2, 1, 12, 0);
 
-  it("appends the date as the last message, after a human message", async () => {
+  it("adds the date after a human message", async () => {
     const middleware = createHostContextMiddleware({ now: fixed });
-    const human = new HumanMessage("hello");
+    const asked = human("hello", "h1");
 
-    const { messages } = await capture(middleware, [human]);
+    const { messages } = await sendThrough(middleware, { messages: [asked] });
 
     expect(messages).toHaveLength(2);
-    expect(messages[0]).toBe(human);
+    expect(messages[0]).toBe(asked);
     expect(HumanMessage.isInstance(messages[1])).toBe(true);
     expect(messages[1].text).toBe(
-      wrapHostContext(
-        { source: "host", kind: "date" },
-        "Today's date: 2026-03-01",
-      ),
+      wrapHostContext({ source: "host", kind: "date" }, dateBody("2026-03-01")),
     );
   });
 
-  it("appends the date after a tool message", async () => {
+  it("keeps the date where it was first sent as the conversation grows", async () => {
     const middleware = createHostContextMiddleware({ now: fixed });
-    const conversation = [
-      new HumanMessage("list files"),
+    const asked = human("list files", "h1");
+    const first = await sendThrough(middleware, { messages: [asked] });
+
+    const step = [
       new AIMessage({
+        id: "a1",
         content: "",
         tool_calls: [{ id: "call-1", name: "ls", args: {} }],
       }),
-      new ToolMessage({ content: "a.txt", tool_call_id: "call-1" }),
+      new ToolMessage({ id: "t1", content: "a.txt", tool_call_id: "call-1" }),
     ];
+    const second = await sendThrough(middleware, {
+      ...first.state,
+      messages: [asked, ...step],
+    });
 
-    const { messages } = await capture(middleware, conversation);
+    expect(second.messages.slice(0, 2)).toEqual(first.messages);
+    expect(second.messages.slice(2)).toEqual(step);
+    expect(second.state.hostNotes).toHaveLength(1);
+  });
 
-    expect(messages.slice(0, 3)).toEqual(conversation);
-    expect(messages[3].text).toContain('source="host" kind="date"');
-    expect(messages[3].text).toContain(HOST_CONTEXT_TRUST.host);
+  it("adds a second note on a new day and leaves the first where it was", async () => {
+    let now = new Date(2026, 2, 1, 23, 59);
+    const middleware = createHostContextMiddleware({ now: () => now });
+    const first = await sendThrough(middleware, { messages: [human("a", "h1")] });
+    now = new Date(2026, 2, 2, 0, 1);
+    const second = await sendThrough(middleware, {
+      ...first.state,
+      messages: [human("a", "h1"), human("b", "h2")],
+    });
+
+    expect(second.messages.map((m) => m.text)).toEqual([
+      ...first.messages.map((m) => m.text),
+      "b",
+      wrapHostContext({ source: "host", kind: "date" }, dateBody("2026-03-02")),
+    ]);
   });
 
   it("re-sends an in-history system message as tagged context, in place", async () => {
     const middleware = createHostContextMiddleware({ now: fixed });
     const conversation = [
       new SystemMessage({ content: "Room briefing", id: "system-context-x" }),
-      new HumanMessage("hi room"),
+      human("hi room", "h1"),
     ];
 
-    const { messages } = await capture(middleware, conversation);
+    const { messages } = await sendThrough(middleware, { messages: conversation });
 
     expect(SystemMessage.isInstance(messages[0])).toBe(false);
     expect(HumanMessage.isInstance(messages[0])).toBe(true);
@@ -159,27 +166,18 @@ describe("createHostContextMiddleware", () => {
     expect(messages[1]).toBe(conversation[1]);
   });
 
-  it("leaves the system prompt and the input array untouched", async () => {
+  it("leaves the system prompt and the conversation untouched", async () => {
     const middleware = createHostContextMiddleware({ now: fixed });
-    const conversation = [new SystemMessage("brief"), new HumanMessage("hi")];
+    const conversation = [
+      new SystemMessage({ content: "brief", id: "s1" }),
+      human("hi", "h1"),
+    ];
     const snapshot = [...conversation];
 
-    const seen = await capture(middleware, conversation, "Static.");
+    const seen = await sendThrough(middleware, { messages: conversation }, "Static.");
 
     expect(seen.systemPrompt).toBe("Static.");
     expect(conversation).toEqual(snapshot);
     expect(SystemMessage.isInstance(conversation[0])).toBe(true);
-  });
-
-  it("reads the clock on every call", async () => {
-    let now = new Date(2026, 2, 1, 23, 59);
-    const middleware = createHostContextMiddleware({ now: () => now });
-
-    const first = await capture(middleware, [new HumanMessage("a")]);
-    now = new Date(2026, 2, 2, 0, 1);
-    const second = await capture(middleware, [new HumanMessage("a")]);
-
-    expect(first.messages.at(-1)!.text).toContain("2026-03-01");
-    expect(second.messages.at(-1)!.text).toContain("2026-03-02");
   });
 });

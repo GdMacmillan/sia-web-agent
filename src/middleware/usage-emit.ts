@@ -189,6 +189,40 @@ export async function emitUsageEnvelope(
   }
 }
 
+/**
+ * How many thinking blocks the provider reports it left out of a request
+ * because the conversation before them had changed (see
+ * `thinkingBindingFor` in `config/model-config.ts`). 0 when it reports none.
+ */
+export function countDroppedThinking(message: unknown): number {
+  const transformations = (
+    message as
+      | { additional_kwargs?: { input_transformations?: unknown } }
+      | undefined
+  )?.additional_kwargs?.input_transformations;
+  if (!Array.isArray(transformations)) return 0;
+  return transformations.filter(
+    (entry) => entry?.reason === "prefix_binding_mismatch",
+  ).length;
+}
+
+/**
+ * Warn when a reply reports dropped thinking blocks. The request succeeded,
+ * so without this line a change to earlier messages would go unseen. Logs
+ * the model and the count, never content.
+ */
+export function warnDroppedThinking(
+  message: unknown,
+  model: string | undefined,
+): void {
+  const dropped = countDroppedThinking(message);
+  if (dropped === 0) return;
+  logger.warn(
+    { model: model ?? "unknown", dropped },
+    "earlier thinking was dropped: the conversation before it changed",
+  );
+}
+
 /** A token count is a finite non-negative integer; anything else is unreported. */
 function asTokenCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0

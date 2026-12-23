@@ -880,11 +880,12 @@ Its message id is always `self-task-briefing-<thread id>`, so a client can
 recognise it.
 
 **The situation message.** `situationContextMiddleware` (main stack only)
-adds one request-only `situation` context message near the end of every
-model call: whether the agent's source tree has drifted from the version
+adds a `situation` context message to the conversation the model sees, and
+another only when it has something new to say: whether the agent's source tree has drifted from the version
 the host staged, with up to ten paths of each kind, and which upstreams the
 host offers this agent's components (`HOST_CONTRACT.md` §3.5, §3.7). It is
-never written to state, and the system prompt stays byte-stable.
+kept beside the stored messages, never among them, and the system prompt
+stays byte-stable.
 
 Search is by words, not metadata: the need, the names and the outcome are
 in the title, content and tags for that reason. A raw entity can be

@@ -271,7 +271,7 @@ function getSummarizationConfig() {
  * - Subagent delegation (createSubAgentMiddleware)
  * - Conversation summarization (summarizationMiddleware)
  * - Prompt caching (anthropicPromptCachingMiddleware, systemPromptCacheMiddleware)
- * - Per-request context messages: date, in-history context (hostContextMiddleware)
+ * - Context messages kept in place in the conversation: date, in-history context (hostContextMiddleware)
  * - Images and scanned PDFs shown to the model for the turn that read them (fileViewMiddleware)
  * - Tool call patching (createPatchToolCallsMiddleware)
  * - Human-in-the-loop (humanInTheLoopMiddleware) - optional
@@ -560,21 +560,20 @@ export async function createDeepAgent<
   //
   // LangChain's `anthropicPromptCachingMiddleware` acts only on a native
   // `ChatAnthropic` model (it is skipped for any other model, via
-  // unsupportedModelBehavior: "ignore"); its one request-level breakpoint
-  // lands on the last block, the per-call date message, so on its own it
-  // would write the cache every call and never read it. The breakpoints that
-  // pay off come from `systemPromptCacheMiddleware`, innermost here so it sees
-  // every message: it marks the system prompt's content block for any Claude
-  // model, and for `ChatAnthropic` and `ChatOpenRouter` also the last stored
-  // message before the per-call situation and date messages. The host context
-  // middleware keeps that system prompt byte-stable by sending the date and
-  // in-history context as messages. Both sit after every middleware that
-  // edits the system prompt; custom entries insert before the tail. The
-  // situation middleware sits just outside it, so its message lands before
-  // the date. Main stack only: a sub-agent works on a narrower task. The
-  // file view middleware sits outside both, so it sees the conversation
-  // before any context message is appended and can tell where the turn
-  // starts. The message names middleware sits just inside the host context
+  // unsupportedModelBehavior: "ignore"), with one request-level breakpoint on
+  // the last block. `systemPromptCacheMiddleware`, innermost here so it sees
+  // every message, places the others: on the system prompt's content block
+  // for any Claude model, and for `ChatAnthropic` and `ChatOpenRouter` also on
+  // the last message. The host context middleware keeps that system prompt
+  // byte-stable by sending the date and in-history context as messages. Both
+  // sit after every middleware that edits the system prompt; custom entries
+  // insert before the tail. The date and the situation report are recorded
+  // from `beforeModel`, after summarization has run, and put back after the
+  // message each was recorded against, so a request always starts with the
+  // whole of the one before it (`utils/host-notes.ts`). Main stack only for
+  // the situation: a sub-agent works on a narrower task. The file view
+  // middleware sits outside both, so it sees the conversation without any
+  // context message in it and can tell where the turn starts. The message names middleware sits just inside the host context
   // middleware, so every message the model is sent goes without a speaker
   // name: OpenRouter turns a name into a `{name}: ` prefix on the content.
   const tailMiddleware: AgentMiddleware[] = [

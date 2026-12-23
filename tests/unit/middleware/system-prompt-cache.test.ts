@@ -3,8 +3,8 @@
  *
  * For an Anthropic model, native or behind a gateway, the system prompt must
  * reach the wire as a content block carrying `cache_control`. For a native
- * `ChatAnthropic` model and for `ChatOpenRouter`, the last stored message
- * before the per-call context carries one too. For any other model the request
+ * `ChatAnthropic` model and for `ChatOpenRouter`, the last message that can
+ * hold one carries one too. For any other model the request
  * must be unchanged.
  */
 
@@ -149,7 +149,7 @@ describe("createSystemPromptCacheMiddleware request handling", () => {
   });
 
   it("marks a native ChatAnthropic model's system prompt and tail", async () => {
-    const messages = [new HumanMessage("hi"), dateMessage()];
+    const messages = [new HumanMessage("earlier"), new HumanMessage("hi")];
     const seen = await run({
       model: { model: "claude-sonnet-5-5", getName: () => "ChatAnthropic" },
       systemPrompt: SYSTEM,
@@ -159,10 +159,10 @@ describe("createSystemPromptCacheMiddleware request handling", () => {
     expect(seen.systemMessage.content[0].cache_control).toEqual({
       type: "ephemeral",
     });
-    expect(seen.messages[0].content).toEqual([
+    expect(seen.messages[0]).toBe(messages[0]);
+    expect(seen.messages[1].content).toEqual([
       { type: "text", text: "hi", cache_control: { type: "ephemeral" } },
     ]);
-    expect(seen.messages[1]).toBe(messages[1]);
   });
 
   it.each([
@@ -183,7 +183,7 @@ describe("createSystemPromptCacheMiddleware request handling", () => {
     const request = {
       model: { model: "claude-sonnet-5-5", getName: () => "ChatAnthropic" },
       systemPrompt: "",
-      messages: [dateMessage()],
+      messages: [new AIMessage("ok")],
     };
     expect(await run(request)).toBe(request);
   });
@@ -204,12 +204,6 @@ function dateMessage(): HumanMessage {
   );
 }
 
-function situationMessage(): HumanMessage {
-  return new HumanMessage(
-    wrapHostContext({ source: "host", kind: "situation" }, "All is well."),
-  );
-}
-
 const MARK = { type: "ephemeral" };
 
 const toolTurn = (content: ToolMessage["content"]): BaseMessage[] => [
@@ -222,22 +216,19 @@ const toolTurn = (content: ToolMessage["content"]): BaseMessage[] => [
 ];
 
 describe("markConversationTail", () => {
-
-  it("marks a human message before the date and situation messages", () => {
+  it("marks the last message, a host note included", () => {
     const human = new HumanMessage({ content: "hello", id: "h1" });
-    const messages = [human, situationMessage(), dateMessage()];
+    const messages = [human, dateMessage()];
 
     const out = markConversationTail(messages);
 
     expect(out).not.toBe(messages);
-    expect(out[0].content).toEqual([
-      { type: "text", text: "hello", cache_control: MARK },
+    expect(out[0]).toBe(human);
+    expect(out[1].content).toEqual([
+      { type: "text", text: messages[1].text, cache_control: MARK },
     ]);
-    expect(out[0].id).toBe("h1");
-    expect(out[1]).toBe(messages[1]);
-    expect(out[2]).toBe(messages[2]);
-    // Request-only: the stored message is unchanged.
-    expect(human.content).toBe("hello");
+    // Request-only: the message handed in is unchanged.
+    expect(typeof messages[1].content).toBe("string");
   });
 
   it("marks the last block of a human message with an attachment", () => {
@@ -246,7 +237,7 @@ describe("markConversationTail", () => {
       content: [{ type: "text", text: "look" }, image],
     });
 
-    const [out] = markConversationTail([human, dateMessage()]);
+    const [out] = markConversationTail([human]);
 
     expect(out.content).toEqual([
       { type: "text", text: "look" },
@@ -256,7 +247,7 @@ describe("markConversationTail", () => {
   });
 
   it("sends a text tool result as a top-level tool_result block with the breakpoint", () => {
-    const messages = [...toolTurn("a.txt\nb.txt"), dateMessage()];
+    const messages = toolTurn("a.txt\nb.txt");
 
     const out = markConversationTail(messages);
 
@@ -274,7 +265,7 @@ describe("markConversationTail", () => {
 
   it("keeps text blocks of a tool result as the result's content", () => {
     const blocks = [{ type: "text", text: "a.txt" }];
-    const out = markConversationTail([...toolTurn(blocks), dateMessage()]);
+    const out = markConversationTail(toolTurn(blocks));
 
     expect((out[2].content as Array<Record<string, unknown>>)[0].content).toEqual(
       blocks,
@@ -289,26 +280,23 @@ describe("markConversationTail", () => {
     ["an empty tool result", toolTurn("")],
     ["an assistant message", [new HumanMessage("list the files"), new AIMessage("ok")]],
   ])("steps back past %s to the last message that can be marked", (_name, stored) => {
-    const messages = [...stored, dateMessage()];
-
-    const out = markConversationTail(messages);
+    const out = markConversationTail(stored);
 
     expect(out[0].content).toEqual([
       { type: "text", text: "list the files", cache_control: MARK },
     ]);
-    expect(out.slice(1)).toEqual(messages.slice(1));
+    expect(out.slice(1)).toEqual(stored.slice(1));
   });
 
   it("does not mark an empty text block", () => {
     const messages = [
       new HumanMessage({ content: [{ type: "text", text: "" }] }),
-      dateMessage(),
     ];
     expect(markConversationTail(messages)).toBe(messages);
   });
 
-  it("returns the same array when there is only per-call context", () => {
-    const messages = [situationMessage(), dateMessage()];
+  it("returns the same array when no message can carry a mark", () => {
+    const messages = [new AIMessage("ok")];
     expect(markConversationTail(messages)).toBe(messages);
   });
 });
@@ -329,11 +317,9 @@ describe("createSystemPromptCacheMiddleware with ChatOpenRouter on the wire", ()
     return found;
   }
 
-  it("marks the user message before the per-call context", async () => {
+  it("marks the last user message", async () => {
     const [body] = await sentBodies(CLAUDE, [
       new HumanMessage("hi"),
-      situationMessage(),
-      dateMessage(),
     ]);
 
     expect(body.messages[1]).toEqual({
@@ -344,7 +330,7 @@ describe("createSystemPromptCacheMiddleware with ChatOpenRouter on the wire", ()
   });
 
   it("marks a tool result inside its text part and keeps it a tool message", async () => {
-    const [body] = await sentBodies(CLAUDE, [...toolTurn("a.txt"), dateMessage()]);
+    const [body] = await sentBodies(CLAUDE, toolTurn("a.txt"));
 
     expect(body.messages[3]).toMatchObject({
       role: "tool",
@@ -364,8 +350,8 @@ describe("createSystemPromptCacheMiddleware with ChatOpenRouter on the wire", ()
       }),
       new ToolMessage({ content: "b.txt", tool_call_id: "call_2", name: "ls" }),
     ];
-    await sentBodies(CLAUDE, [...first, dateMessage()]);
-    const [body] = await sentBodies(CLAUDE, [...second, dateMessage()]);
+    await sentBodies(CLAUDE, first);
+    const [body] = await sentBodies(CLAUDE, second);
 
     expect(body.messages[3].content).toBe("a.txt");
     expect(breakpoints(body)).toEqual(["0.0", "5.0"]);
@@ -374,11 +360,10 @@ describe("createSystemPromptCacheMiddleware with ChatOpenRouter on the wire", ()
 
   it("sends neighbouring user messages in the same shape once the breakpoint has moved on", async () => {
     const users = [new HumanMessage("ann: hi"), new HumanMessage("bob: list the files")];
-    const [before] = await sentBodies(CLAUDE, [...users, dateMessage()]);
+    const [before] = await sentBodies(CLAUDE, users);
     const [after] = await sentBodies(CLAUDE, [
       ...users,
       ...toolTurn("a.txt").slice(1),
-      dateMessage(),
     ]);
 
     const plain = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
@@ -398,7 +383,6 @@ describe("createSystemPromptCacheMiddleware with ChatOpenRouter on the wire", ()
     const image = { type: "image_url", image_url: { url: "data:image/png;base64,AA" } };
     const [body] = await sentBodies(CLAUDE, [
       new HumanMessage({ content: [{ type: "text", text: "look" }, image] }),
-      dateMessage(),
     ]);
 
     expect(body.messages[1].content).toEqual([
@@ -411,7 +395,7 @@ describe("createSystemPromptCacheMiddleware with ChatOpenRouter on the wire", ()
     ["an empty tool result", toolTurn("")],
     ["an assistant message", [new HumanMessage("list the files"), new AIMessage("ok")]],
   ])("steps back past %s", async (_name, stored) => {
-    const [body] = await sentBodies(CLAUDE, [...stored, dateMessage()]);
+    const [body] = await sentBodies(CLAUDE, stored);
 
     expect(breakpoints(body)).toEqual(["0.0", "1.0"]);
   });
@@ -419,7 +403,6 @@ describe("createSystemPromptCacheMiddleware with ChatOpenRouter on the wire", ()
   it("leaves a conversation with a non-Anthropic model unchanged", async () => {
     const [body] = await sentBodies("openai/gpt-4o-mini", [
       ...toolTurn("a.txt"),
-      dateMessage(),
     ]);
 
     expect(breakpoints(body)).toEqual([]);
@@ -476,8 +459,6 @@ describe("createSystemPromptCacheMiddleware with ChatAnthropic on the wire", () 
         tool_calls: [{ id: "toolu_1", name: "ls", args: {} }],
       }),
       new ToolMessage({ content: "a.txt", tool_call_id: "toolu_1", name: "ls" }),
-      situationMessage(),
-      dateMessage(),
     ];
     await middleware.wrapModelCall!(
       { model, systemPrompt: SYSTEM, messages } as never,
@@ -500,7 +481,7 @@ describe("createSystemPromptCacheMiddleware with ChatAnthropic on the wire", () 
         },
       ],
     });
-    expect(JSON.stringify(body.messages.slice(3))).not.toContain("cache_control");
+    expect(body.messages).toHaveLength(3);
     expect(blockBreakpoints(body)).toBe(2);
   });
 
@@ -512,7 +493,6 @@ describe("createSystemPromptCacheMiddleware with ChatAnthropic on the wire", () 
       new AIMessage({ content: "", tool_calls: [call("toolu_1"), call("toolu_2")] }),
       new ToolMessage({ content: "a.txt", tool_call_id: "toolu_1", name: "ls" }),
       new ToolMessage({ content: "", tool_call_id: "toolu_2", name: "ls" }),
-      dateMessage(),
     ];
     await model.invoke(markConversationTail(messages));
 

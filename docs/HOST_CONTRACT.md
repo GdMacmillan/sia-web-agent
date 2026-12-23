@@ -580,7 +580,7 @@ entry says. The agent records the reason on the version's lineage entity
 `agentSource` (optional) compares the agent's own source tree with the one
 the host staged. Only `baseline: "ok"` makes the path lists meaningful; any
 other word means the comparison could not be made and drift is unknown.
-The agent reports it to the model per request, as a `situation` context
+The agent reports it to the model when it changes, as a `situation` context
 message (`COMPONENTS.md` §6), together with the upstream listing of §3.7 —
 both are cached for a minute, read at most once at a time, and never delay
 a model call by more than a second.

@@ -18,6 +18,8 @@ export interface FakeAnthropicReply {
   id?: string;
   model?: string;
   usage?: Partial<FakeAnthropicUsage>;
+  /** What the API reports it changed in the request, e.g. dropped thinking. */
+  inputTransformations?: Array<Record<string, unknown>>;
 }
 
 export interface FakeAnthropicOptions {
@@ -55,6 +57,9 @@ function messageFor(
       cache_creation_input_tokens: 0,
       ...reply.usage,
     },
+    ...(reply.inputTransformations && {
+      input_transformations: reply.inputTransformations,
+    }),
   };
 }
 

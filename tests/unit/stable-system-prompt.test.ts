@@ -5,10 +5,11 @@
  * tool-call turn and a second invocation on the same thread a day later, and
  * checks that the system message the model receives never changes while the
  * changing context (date, skills list, the host's situation report, an
- * in-history system briefing) arrives as ordinary tagged messages — on the
- * request only, never in state. No message but a tool result reaches the
- * model with a speaker name, since a provider may turn one into text. A
- * loopback stand-in for the host answers the situation reads.
+ * in-history system briefing) arrives as ordinary tagged messages, never as
+ * messages of the stored conversation, and that each request starts with the
+ * whole of the one before it. No message but a tool result reaches the model
+ * with a speaker name, since a provider may turn one into text. A loopback
+ * stand-in for the host answers the situation reads.
  */
 import { describe, it, expect, beforeAll, afterAll, jest } from "@jest/globals";
 import { createServer, type Server } from "node:http";
@@ -216,21 +217,37 @@ describe("system prompt stability across turns", () => {
     expect(model.calls[2][1].text).toBe(model.calls[0][1].text);
   });
 
-  it("appends the date as the last message, after tool results too", () => {
-    const [toolTurn, afterTool, nextDay] = model.calls;
-    expect(toolTurn.at(-1)!.text).toBe(
-      `${DATE_TAG}\n${HOST_CONTEXT_TRUST.host}\nToday's date: 2026-03-01\n</host-context>`,
+  it("starts each request with the whole of the one before it", () => {
+    const sent = model.calls.map((messages) =>
+      messages.map((m) => JSON.stringify([m.getType(), m.content])),
     );
-    expect(afterTool.at(-3)!.getType()).toBe("tool");
-    expect(afterTool.at(-1)!.text).toContain("2026-03-01");
-    expect(nextDay.at(-1)!.text).toContain("Today's date: 2026-03-02");
+    for (let i = 1; i < sent.length; i++) {
+      expect(sent[i].length).toBeGreaterThan(sent[i - 1].length);
+      expect(sent[i].slice(0, sent[i - 1].length)).toEqual(sent[i - 1]);
+    }
   });
 
-  it("puts the host's situation report just before the date on every call", () => {
+  it("sends the date once a day, after the message it was first needed for", () => {
+    const [toolTurn, afterTool, nextDay] = model.calls;
+    const dates = (messages: BaseMessage[]) =>
+      messages.filter((m) => m.text.startsWith(DATE_TAG)).map((m) => m.text);
+    const note = (day: string) =>
+      `${DATE_TAG}\n${HOST_CONTEXT_TRUST.host}\nToday's date: ${day}. ` +
+      "A later date note replaces this one.\n</host-context>";
+
+    expect(dates(toolTurn)).toEqual([note("2026-03-01")]);
+    expect(dates(afterTool)).toEqual([note("2026-03-01")]);
+    expect(afterTool.at(-1)!.getType()).toBe("tool");
+    expect(dates(nextDay)).toEqual([note("2026-03-01"), note("2026-03-02")]);
+    expect(nextDay.at(-1)!.text).toBe(note("2026-03-02"));
+  });
+
+  it("sends the host's situation report once while it stays the same", () => {
     for (const messages of model.calls) {
-      const situation = messages.at(-2)!;
-      expect(HumanMessage.isInstance(situation)).toBe(true);
-      expect(situation.text).toBe(
+      const reports = messages.filter((m) => m.text.startsWith(SITUATION_TAG));
+      expect(reports).toHaveLength(1);
+      expect(HumanMessage.isInstance(reports[0])).toBe(true);
+      expect(reports[0].text).toBe(
         `${SITUATION_TAG}\n${HOST_CONTEXT_TRUST.host}\n` +
           "Agent source: 1 file differs from version 0.13.0 as the host staged it (modified: prompts/manager.md).\n" +
           "Upstreams the host offers your components: weather.\n" +
@@ -276,7 +293,7 @@ describe("system prompt stability across turns", () => {
     expect(asked?.name).toBe("alice");
   });
 
-  it("writes none of the request-only context into state", () => {
+  it("writes none of the added context into the stored conversation", () => {
     const texts = finalState.messages.map((m) => m.text);
     expect(texts.some((t) => t.includes("<host-context"))).toBe(false);
     const briefing = finalState.messages.find(

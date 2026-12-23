@@ -1,6 +1,6 @@
 {
   "name": "@sia-web/agent",
-  "version": "0.29.5",
+  "version": "0.30.0",
   "description": "SIA agent runtime — a LangGraph deep-agent with prompts, skills, and tool middleware.",
   "license": "MIT",
   "type": "module",

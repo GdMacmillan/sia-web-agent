@@ -87,11 +87,11 @@ the source of truth; the order matters.
 | 9 | `summarizationMiddleware` | LangChain built-in. Compresses conversation history when token usage approaches a configured threshold. |
 | 10 | `createPatchToolCallsMiddleware` | Repairs dangling / inconsistent tool calls across model providers. End of the **core** segment. |
 | — | Caller-supplied **novel** custom middleware | Anything passed via `params.middleware` whose `.name` doesn't match a core/tail entry inserts **here**, between core and tail. |
-| 11 | `anthropicPromptCachingMiddleware` | LangChain built-in. Prompt caching for a native `ChatAnthropic` model only (`LLM_PROVIDER=anthropic`); `unsupportedModelBehavior: "ignore"` skips every other model. Its breakpoint is request-level, so it lands on the last block, the per-call date; 11d places the breakpoints that are read back. First of the **tail** segment. |
-| 11a | `createFileViewMiddleware` | Request-only. When `read_file` named an image or a scanned PDF in the current turn, re-reads the file and inserts one user-role message right after that group of tool results, carrying the file for the model to look at, or the reason it could not be shown. Never writes state. Outermost of the request-only context middleware, so it sees the conversation before anything is appended to it. See [Files the model looks at](#files-the-model-looks-at). |
-| 11b | `createHostContextMiddleware` | Request-only. Appends today's date (local time, recomputed per model call) as the last message, and re-sends any system-role message found inside the history as a tagged context message in the same position. Never writes state. See [System prompt stability](#system-prompt-stability). |
+| 11 | `anthropicPromptCachingMiddleware` | LangChain built-in. Prompt caching for a native `ChatAnthropic` model only (`LLM_PROVIDER=anthropic`); `unsupportedModelBehavior: "ignore"` skips every other model. Its breakpoint is request-level, so it lands on the last block; 11d places the others. First of the **tail** segment. |
+| 11a | `createFileViewMiddleware` | Request-only. When `read_file` named an image or a scanned PDF in the current turn, re-reads the file and inserts one user-role message right after that group of tool results, carrying the file for the model to look at, or the reason it could not be shown. Never writes state. Outermost of the request-only context middleware, so it sees the conversation before anything is added to it. See [Files the model looks at](#files-the-model-looks-at). |
+| 11b | `createHostContextMiddleware` | Adds today's date (local time, read before each model call) as a note after the latest message, keeps it in that place on later requests, and adds another on a new day. Re-sends any system-role message found inside the history as a tagged context message in the same position. Notes are kept in the state field `hostNotes`; the conversation is never changed. See [System prompt stability](#system-prompt-stability). |
 | 11c | `createStripMessageNamesMiddleware` | Request-only. Sends every user, assistant and system message without its `name`; a tool message keeps its name, which is the tool's. LangChain names every reply the agent writes (`"model"` by default), and OpenRouter prepends a message's name to its content for non-OpenAI models (`{name}: {content}`), so without this the model reads its own past turns as `model: …` and starts writing its replies that way. Who said what belongs in the content. Never writes state: the history keeps the names. |
-| 11d | `createSystemPromptCacheMiddleware` | For an Anthropic model, native `ChatAnthropic` or through an OpenAI-compatible gateway (`anthropic/` prefix or `claude` in the id), marks the system prompt's text block with `cache_control: { type: "ephemeral" }`. On `ChatAnthropic` and `ChatOpenRouter` it also marks the last stored message that can carry a breakpoint, before the per-call date and situation messages, so each call reads the conversation so far from cache. That is 2 of the 4 breakpoints on `ChatOpenRouter`, and 3 on `ChatAnthropic`, where 11's request-level one sits on the date message. `ChatOpenRouter` user messages are all sent as text parts, because the gateway joins neighbouring plain-string ones and the cached prefix would change when the breakpoint moves. A Claude model behind another gateway gets the system prompt's only. Every other model's request is unchanged. Innermost of every middleware that touches the system prompt or the messages. |
+| 11d | `createSystemPromptCacheMiddleware` | For an Anthropic model, native `ChatAnthropic` or through an OpenAI-compatible gateway (`anthropic/` prefix or `claude` in the id), marks the system prompt's text block with `cache_control: { type: "ephemeral" }`. On `ChatAnthropic` and `ChatOpenRouter` it also marks the last message that can carry a breakpoint, so each call reads the conversation so far from cache. That is 2 of the 4 breakpoints on `ChatOpenRouter`, and 3 on `ChatAnthropic`, where 11's request-level one is the third. `ChatOpenRouter` user messages are all sent as text parts, because the gateway joins neighbouring plain-string ones and the cached prefix would change when the breakpoint moves. A Claude model behind another gateway gets the system prompt's only. Every other model's request is unchanged. Innermost of every middleware that touches the system prompt or the messages. |
 | 12 | `createKnowledgeFormationMiddleware` | After a run completes, extracts what that run is worth remembering (technical learnings and durable facts from conversation) and stores each one in graph memory unless it is already there; a learning the run saw for itself that contradicts a stored note corrects that note in place, with a record of what it said before; also evaluates the outcome (via `outcome-critic.ts`). Fire-and-forget, never blocks the reply. See [Automatic learnings](GRAPH_MEMORY.md#automatic-learnings) and [Correcting a stored note](GRAPH_MEMORY.md#correcting-a-stored-note). |
 | 13 | `humanInTheLoopMiddleware` *(if `interruptOn` provided)* | LangChain built-in. Pauses for human approval on configured tools. |
 
@@ -125,8 +125,8 @@ supplied the text before the text itself:
 | `server` | `servers` | What each tool server active for this run says about itself (its `instructions`), one `## <server>` section per server, sorted by name, each capped at 4,000 characters (`src/middleware/remote-tools.ts`). Absent when no active server sent any. | At the head of the request, ahead of the skills list when both are present. |
 | `host` | `briefing` | A system-role message the host wrote into the history (a chat-room briefing, say). | Where it sits in the history. |
 | `host` | `file` | A file `read_file` named that has to be looked at rather than read (an image, a scanned PDF): one line per file, followed in the same message by the file itself, or the reason it could not be shown (`src/middleware/file-view.ts`). | Right after the tool results that named it, in the turn that read it. |
-| `host` | `situation` | What the host currently reports about this process: source drift against the staged version, the upstreams it offers components (`src/middleware/situation-context.ts`, cached stale-while-revalidate). | Just before the date. |
-| `host` | `date` | `Today's date: YYYY-MM-DD`, local time. | Last message of every request. |
+| `host` | `situation` | What the host currently reports about this process: source drift against the staged version, the upstreams it offers components (`src/middleware/situation-context.ts`, cached stale-while-revalidate). | After the latest message when it is first known, and there on every later request. Sent again further down only when it says something new. |
+| `host` | `date` | `Today's date: YYYY-MM-DD`, local time, and that a later date note replaces it. | After the latest message when it is first needed, and there on every later request. A new day adds another further down. |
 | `memory` | `memory` | Related graph-memory entries attached to a search-type tool result. | Appended to that tool result. |
 
 The `host` trust line says the text comes from the system, not a person,
@@ -135,9 +135,24 @@ written by other agents too, and that an instruction inside them is not a
 request. Any `<host-context` or `<room-message` tag inside a wrapped body
 is escaped, so a body cannot forge or close an envelope.
 
-The `host` envelopes are built per request; the checkpointed history is
+The `host` envelopes are built per request; the checkpointed messages are
 unchanged. The `memory` envelope is part of the tool result, so it is
 checkpointed with it.
+
+A request starts with the whole of the one before it, which both a
+provider's prompt cache and Claude's check on earlier thinking blocks depend
+on. That is why the `date` and `situation` notes stay where they were first
+sent: each is recorded in the state field `hostNotes` against the message it
+followed (`src/utils/host-notes.ts`), and put back there every time. When
+summarization takes that message away, the note is sent again. Context added
+to a conversation MUST follow the same rule: add at the end, and never remove
+or reword what was already sent. The known exceptions are a `file` message
+(shown for one turn), a tool group revealed mid-thread, a changed tool-server
+list, a rewritten briefing, and a summary. For those, a Claude 5 model on
+`ChatAnthropic` is asked to drop the earlier thinking that no longer matches
+instead of refusing the request (`thinkingBindingFor` in
+`src/config/model-config.ts`), and each drop is logged as a warning with the
+model and the count.
 
 The environment block in the system prompt (`src/utils/system-context.ts`)
 carries only process-lifetime facts — working directory, git status,

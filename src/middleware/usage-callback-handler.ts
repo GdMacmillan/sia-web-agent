@@ -21,6 +21,7 @@ import type { LLMResult } from "@langchain/core/outputs";
 import {
   emitUsageEnvelope,
   extractUsageFromLLMResult,
+  warnDroppedThinking,
   type UsageEmitOptions,
 } from "./usage-emit.js";
 
@@ -61,6 +62,10 @@ export class UsageEnvelopeCallbackHandler extends BaseCallbackHandler {
   async handleLLMEnd(output: LLMResult, runId?: string): Promise<void> {
     const requested = runId ? this.requestedModels.get(runId) : undefined;
     if (runId) this.requestedModels.delete(runId);
+    const message = (
+      output?.generations?.[0]?.[0] as { message?: unknown } | undefined
+    )?.message;
+    warnDroppedThinking(message, requested);
     const params = extractUsageFromLLMResult(output);
     if (!params) return;
     if (params.model === "unknown" && requested) params.model = requested;

@@ -155,4 +155,40 @@ describe("createChatModel with LLM_PROVIDER=anthropic", () => {
     expect(sent[0].headers.get("anthropic-workspace-id")).toBe("wrkspc_01abc");
     expect(sent[0].headers.get("authorization")).toBe("Bearer sk-ant-test");
   });
+
+  it.each([
+    "claude-fable-5-2",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+  ])("asks for earlier thinking that no longer matches to be dropped (%s)", async (id) => {
+    useAnthropic({ ANTHROPIC_SMALL_FAST_MODEL: id });
+    const sent = captureFetch();
+
+    await (await createMemoryModel()).invoke("hello");
+
+    expect(sent[0].body.thinking).toEqual({
+      type: "adaptive",
+      block_binding: { prefix_mismatch_behavior: "drop_block" },
+    });
+    expect(sent[0].headers.get("anthropic-beta")).toContain(
+      "thinking-binding-controls-2026-08-01",
+    );
+  });
+
+  it.each(["claude-haiku-4-5", "claude-opus-4-8", "claude-3-5-sonnet-20241022"])(
+    "leaves an older model's thinking alone (%s)",
+    async (id) => {
+      useAnthropic({ ANTHROPIC_SMALL_FAST_MODEL: id });
+      const sent = captureFetch();
+
+      await (await createMemoryModel()).invoke("hello");
+
+      expect(sent[0].body.thinking?.block_binding).toBeUndefined();
+      expect(sent[0].body.thinking?.type).not.toBe("adaptive");
+      expect(sent[0].headers.get("anthropic-beta") ?? "").not.toContain(
+        "thinking-binding",
+      );
+    },
+  );
 });

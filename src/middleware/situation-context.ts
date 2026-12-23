@@ -3,24 +3,35 @@
  *
  * Tells the model what the host currently reports about its own process
  * — whether its source tree has drifted from the version the host staged,
- * and which upstreams the host offers its components — as one tagged
- * context message appended to each model request. These facts change
- * while the process runs, so they belong in the request, never in the
- * byte-stable system prompt.
+ * and which upstreams the host offers its components — as a tagged context
+ * message in the conversation. These facts change while the process runs, so
+ * they never go in the byte-stable system prompt.
  *
- * Request-only: nothing is written back to graph state. The facts are read
- * in the background and reused: a warm cache costs a request nothing, a
- * stale one is served while it refreshes, and only the very first request
- * of the process waits for a read — and then for at most `firstWaitMs`.
- * A fact the host has not reported is left out, and so is one whose reads
- * have been failing for longer than `keepLastGoodMs` (an idle process keeps
- * its last value: nothing has failed). When neither fact is known there is
- * no message at all. Nothing here throws into the model call.
+ * The report is a note (see `utils/host-notes.ts`): it is sent after the
+ * latest message when it is first known, stays in that place on every later
+ * request, and is sent again further down only when it says something new.
+ * For that reason it carries nothing that changes by itself, such as the time
+ * of the check. The conversation in graph state is never changed.
+ *
+ * The facts are read in the background and reused: a warm cache costs a
+ * request nothing, a stale one is served while it refreshes, and only the
+ * very first request of the process waits for a read, and then for at most
+ * `firstWaitMs`. A fact the host has not reported is left out, and so is one
+ * whose reads have been failing for longer than `keepLastGoodMs` (an idle
+ * process keeps its last value: nothing has failed). When neither fact is
+ * known nothing is added, and an earlier note stands. Nothing here throws
+ * into the model call.
  */
 
 import { createMiddleware, type AgentMiddleware } from "langchain";
 import { HumanMessage } from "@langchain/core/messages";
 import { wrapHostContext } from "../utils/host-context.js";
+import {
+  HostNotesStateSchema,
+  insertHostNotes,
+  recordHostNote,
+  type HostNotesState,
+} from "../utils/host-notes.js";
 import { resolveHostEndpoint } from "../utils/host-fetch.js";
 import {
   readHostStatus,
@@ -64,11 +75,10 @@ export function formatAgentSourceLine(
   const staged = source.version
     ? `version ${source.version} as the host staged it`
     : "the version the host staged";
-  const checked = source.checkedAt ? `, checked ${source.checkedAt}` : "";
   const listed = source.modified.length + source.added.length + source.removed.length;
   const count = listed + source.truncated;
   if (count === 0) {
-    return `Agent source: unchanged from ${staged}${checked}.`;
+    return `Agent source: unchanged from ${staged}.`;
   }
   const parts = [
     pathList("modified", source.modified),
@@ -77,7 +87,7 @@ export function formatAgentSourceLine(
     source.truncated > 0 ? `${source.truncated} more not listed` : undefined,
   ].filter((part): part is string => part !== undefined);
   const files = count === 1 ? "1 file differs" : `${count} files differ`;
-  return `Agent source: ${files} from ${staged} (${parts.join("; ")})${checked}.`;
+  return `Agent source: ${files} from ${staged} (${parts.join("; ")}).`;
 }
 
 /** The upstreams line, or `undefined` when the host has not listed them. */
@@ -268,20 +278,33 @@ export function createSituationContextMiddleware(
 
   return createMiddleware({
     name: SITUATION_CONTEXT_MIDDLEWARE_NAME,
-    wrapModelCall: async (request, handler) => {
+    stateSchema: HostNotesStateSchema,
+    beforeModel: async (state) => {
       let body: string | undefined;
       try {
         body = formatSituation(await cacheOf().get());
       } catch {
         body = undefined;
       }
-      if (!body) {
-        return handler(request);
-      }
-      return handler({
-        ...request,
-        messages: [...request.messages, situationContextMessage(body)],
-      });
+      if (!body) return undefined;
+      const hostNotes = recordHostNote(
+        state as unknown as HostNotesState,
+        "situation",
+        body,
+      );
+      return hostNotes ? { hostNotes } : undefined;
+    },
+    wrapModelCall: async (request, handler) => {
+      const { hostNotes } = (request.state ?? {}) as Partial<HostNotesState>;
+      const messages = insertHostNotes(
+        request.messages,
+        hostNotes,
+        "situation",
+        situationContextMessage,
+      );
+      return handler(
+        messages === request.messages ? request : { ...request, messages },
+      );
     },
   });
 }

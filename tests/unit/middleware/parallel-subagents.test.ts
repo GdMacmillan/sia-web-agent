@@ -114,7 +114,7 @@ describe("Parallel Subagent Execution", () => {
   });
 
   describe("state isolation", () => {
-    it("when filtering state for subagent, excludes messages, todos, and jumpTo", async () => {
+    it("when filtering state for subagent, excludes messages, todos, jumpTo and hostNotes", async () => {
       const alphaAgent = createMockSubagent("alpha result");
       const compiledAgents: CompiledSubAgent[] = [
         {
@@ -127,6 +127,7 @@ describe("Parallel Subagent Execution", () => {
       const sharedState = {
         customKey: "shared-value",
         anotherKey: 42,
+        hostNotes: [{ after: "m1", kind: "date", text: "x" }],
       };
 
       const middleware = createTestMiddleware(compiledAgents, sharedState);

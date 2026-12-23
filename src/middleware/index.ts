@@ -71,7 +71,7 @@ export {
 } from "./source-edit-note.js";
 export {
   createHostContextMiddleware,
-  buildDateContextMessage,
+  dateContextMessage,
   formatLocalDate,
   HOST_CONTEXT_MIDDLEWARE_NAME,
   type HostContextMiddlewareOptions,

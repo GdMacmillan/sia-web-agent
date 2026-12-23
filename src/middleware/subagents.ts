@@ -24,8 +24,15 @@ export type { AgentMiddleware };
 const DEFAULT_SUBAGENT_PROMPT =
   "In order to complete the objective that the user asks of you, you have access to a number of standard tools.";
 
-// State keys that should be excluded when passing state to subagents
-const EXCLUDED_STATE_KEYS = ["messages", "todos", "jumpTo"] as const;
+// State keys that should be excluded when passing state to subagents.
+// `hostNotes` point at messages of the parent's conversation; a sub-agent
+// records its own.
+const EXCLUDED_STATE_KEYS = [
+  "messages",
+  "todos",
+  "jumpTo",
+  "hostNotes",
+] as const;
 
 const DEFAULT_GENERAL_PURPOSE_DESCRIPTION =
   "Has every tool the main agent has. Use it to isolate heavy multi-step work (broad searches, long analyses, independent investigations) so only the result comes back to this thread.";

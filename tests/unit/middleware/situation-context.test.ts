@@ -1,14 +1,14 @@
 /**
  * Situation Context Middleware Tests
  *
- * The middleware appends one tagged message with what the host reports about
- * the agent's own process — source drift and the upstreams it offers — read
- * in the background, reused while fresh, and never allowed to hold up or
- * fail a model call.
+ * The middleware adds one tagged message with what the host reports about the
+ * agent's own process (source drift and the upstreams it offers), read in the
+ * background, reused while fresh, and never allowed to hold up or fail a
+ * model call. The report stays where it was first sent.
  */
 
 import { describe, it, expect } from "@jest/globals";
-import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
+import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import {
   createSituationCache,
   createSituationContextMiddleware,
@@ -20,20 +20,13 @@ import {
 } from "../../../src/middleware/situation-context.js";
 import type { HostAgentSourceView } from "../../../src/components/lineage-host.js";
 import { HOST_CONTEXT_TRUST } from "../../../src/utils/host-context.js";
+import { sendThrough } from "../helpers/host-notes.js";
 
 async function capture(
   middleware: ReturnType<typeof createSituationContextMiddleware>,
-  messages: BaseMessage[] = [new HumanMessage("hello")],
+  messages: BaseMessage[] = [new HumanMessage({ content: "hello", id: "h1" })],
 ): Promise<BaseMessage[]> {
-  let seen: BaseMessage[] = [];
-  await middleware.wrapModelCall!(
-    { messages, systemPrompt: "Static." } as any,
-    (async (req: { messages: BaseMessage[] }) => {
-      seen = req.messages;
-      return new AIMessage("ok");
-    }) as any,
-  );
-  return seen;
+  return (await sendThrough(middleware, { messages })).messages;
 }
 
 function source(over: Partial<HostAgentSourceView> = {}): HostAgentSourceView {
@@ -43,11 +36,11 @@ function source(over: Partial<HostAgentSourceView> = {}): HostAgentSourceView {
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 describe("formatAgentSourceLine", () => {
-  it("says the tree is unchanged, naming the staged version and when it was checked", () => {
+  it("says the tree is unchanged, naming the staged version and not when it was checked", () => {
     expect(
       formatAgentSourceLine(source({ version: "0.13.0", checkedAt: "2026-10-14T10:02:11Z" })),
     ).toBe(
-      "Agent source: unchanged from version 0.13.0 as the host staged it, checked 2026-10-14T10:02:11Z.",
+      "Agent source: unchanged from version 0.13.0 as the host staged it.",
     );
   });
 
@@ -63,7 +56,7 @@ describe("formatAgentSourceLine", () => {
       ),
     ).toBe(
       "Agent source: 3 files differ from version 0.13.0 as the host staged it " +
-        "(modified: src/a.ts, src/b.ts; added: notes/x.md), checked 2026-10-14T10:02:11Z.",
+        "(modified: src/a.ts, src/b.ts; added: notes/x.md).",
     );
   });
 
@@ -243,7 +236,7 @@ describe("createSituationContextMiddleware", () => {
     const middleware = createSituationContextMiddleware({
       cache: { get: async () => ({ upstreams: [{ name: "github", host: "api.github.com" }] }) },
     });
-    const human = new HumanMessage("hello");
+    const human = new HumanMessage({ content: "hello", id: "h1" });
     const seen = await capture(middleware, [human]);
     expect(seen[0]).toBe(human);
     expect(seen).toHaveLength(2);
@@ -252,9 +245,33 @@ describe("createSituationContextMiddleware", () => {
     );
   });
 
+  it("keeps a report in place and adds another only when it says something new", async () => {
+    let name = "github";
+    const middleware = createSituationContextMiddleware({
+      cache: { get: async () => ({ upstreams: [{ name, host: "h" }] }) },
+    });
+    const first = new HumanMessage({ content: "one", id: "h1" });
+    const second = new HumanMessage({ content: "two", id: "h2" });
+    const third = new HumanMessage({ content: "three", id: "h3" });
+
+    const a = await sendThrough(middleware, { messages: [first] });
+    const b = await sendThrough(middleware, { ...a.state, messages: [first, second] });
+    name = "weather";
+    const c = await sendThrough(middleware, { ...b.state, messages: [first, second, third] });
+
+    expect(b.messages.map((m) => m.text)).toEqual([
+      ...a.messages.map((m) => m.text),
+      "two",
+    ]);
+    expect(c.messages.slice(0, 3).map((m) => m.text)).toEqual(
+      b.messages.map((m) => m.text),
+    );
+    expect(c.messages.at(-1)!.text).toContain("weather");
+  });
+
   it("adds no message when nothing is known", async () => {
     const middleware = createSituationContextMiddleware({ cache: { get: async () => ({}) } });
-    const human = new HumanMessage("hello");
+    const human = new HumanMessage({ content: "hello", id: "h1" });
     expect(await capture(middleware, [human])).toEqual([human]);
   });
 
