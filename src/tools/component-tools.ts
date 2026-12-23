@@ -15,6 +15,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { DynamicStructuredTool } from "@langchain/core/tools";
 import type { RunnableConfig } from "@langchain/core/runnables";
+import semver from "semver";
 import { z } from "zod/v4";
 import { getConfig } from "../config/index.js";
 import {
@@ -27,6 +28,7 @@ import {
   contentComponentName,
   contentDigest,
   describeComponent,
+  type ComponentDescription,
   diffContentSources,
   discoverComponents,
   getActiveToolPool,
@@ -561,9 +563,9 @@ export function createComponentTools(
       const baseline = readSeedBaseline(served.dir);
       if (baseline !== null && baseline !== contentDigest(seed)) {
         lines.push(
-          `  seed changed since this version's lineage was prepared from it: ${served.version} does not ` +
-            "include what the source tree now ships, and a version prepared from it will not either. " +
-            "Tell your keeper if that matters.",
+          `  seed changed since this version's lineage was first prepared from it: compare ` +
+            `${seedContentPath(kind, base, projectRoot())} with ${served.version}, which may already include the change. ` +
+            'To bring it in, see "When the seed version moved on" in the iterate-component skill.',
         );
       }
     }
@@ -603,6 +605,34 @@ export function createComponentTools(
     }
     lines.push('describe_component({ name }) describes one, e.g. "skill-planning" or "prompt-manager".');
     return lines.join("\n");
+  };
+
+  /**
+   * Which seed version the source tree ships, and where, for a component
+   * whose host copy wins. Read from the seed root alone: the host root may
+   * hold an unrelated version under the same number. Empty when the seed is
+   * what runs, or when the source tree ships no such component.
+   */
+  const seedVersionLines = (d: ComponentDescription): string[] => {
+    if (realpathOr(d.root) === realpathOr(seedRoot())) {
+      return [];
+    }
+    const shipped = describeComponent({ name: d.name, roots: [seedRoot()] });
+    if (!shipped.ok) {
+      return [];
+    }
+    const seed = shipped.description;
+    const lines = [
+      `  seed version: ${seed.currentVersion} at ${seed.versionDir} (seed versions shipped: ${seed.versions.join(", ")}). ` +
+        "A version of the same number under the winning root may be a different one.",
+    ];
+    if (d.manifest.lineage.producedBy === "seed" && semver.gt(seed.currentVersion, d.currentVersion)) {
+      lines.push(
+        `  ${d.currentVersion} is an unchanged seed version, so there is nothing to bring across: ` +
+          `your keeper can accept ${seed.currentVersion} as it is once the host has it staged.`,
+      );
+    }
+    return lines;
   };
 
   const rootLabel = (root: string): string => {
@@ -655,6 +685,7 @@ export function createComponentTools(
         `  winning root: ${d.root} (${rootLabel(d.root)}; the first root in precedence order that carries the component wins)`,
         `  shadowed roots: ${d.shadowedRoots.length > 0 ? d.shadowedRoots.join(", ") : "none"}`,
         `  versions present: ${d.versions.join(", ") || "none"}`,
+        ...seedVersionLines(d),
         `  version directory: ${d.versionDir}`,
         `  entry: ${d.entryPath}`,
         `  contract: ${d.contractPath}`,

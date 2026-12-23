@@ -382,7 +382,7 @@ export function createSelfTaskTool(
                 assistant_id: SELF_TASK_ASSISTANT_ID,
                 input: {
                   messages: [
-                    ...(briefing ? [{ role: "system", content: briefing }] : []),
+                    ...(briefing ? [{ role: "system", id: `self-task-briefing-${threadId}`, content: briefing }] : []),
                     { role: "user", content: buildSelfTaskMessage(trimmedTask, skill) },
                   ],
                 },

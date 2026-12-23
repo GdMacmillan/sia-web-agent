@@ -266,8 +266,14 @@ describe("component tools — skills and prompts", () => {
         name: "skill-probe",
       });
       expect(after).toContain(
-        "seed changed since this version's lineage was prepared from it",
+        "seed changed since this version's lineage was first prepared from it",
       );
+      expect(after).toContain(
+        `compare ${path.join(project, "skills", "probe")} with 1.0.1`,
+      );
+      // A later version may have brought the change in; nothing records that.
+      expect(after).toContain("may already include the change");
+      expect(after).not.toContain("does not include");
     });
   });
 

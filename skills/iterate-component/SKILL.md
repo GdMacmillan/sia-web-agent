@@ -3,7 +3,7 @@ name: iterate-component
 description: Write, check and announce a new version of one of your own components (tools such as execute_code, and your skills and prompts) in response to a stated need — "a tool is broken", "execute_code should also say X", "change what <tool> returns", "iterate <name>", "new component version" — or a first version of a tool you do not have yet ("build yourself a tool that does X"), which is a new component. The work runs in a self-task thread. If this thread opened as a self-task, you are already in it: do the work here. Only in the conversation where a person raised the need do you start one, with start_self_task and skill "iterate-component", instead of editing anything. Never edits the running version or the source tree.
 license: MIT
 metadata:
-  version: "1.8.0"
+  version: "1.9.0"
 ---
 
 # Iterate a component
@@ -133,6 +133,23 @@ memory being unreachable never stops an iteration.
    runs after the host activates it and you restart. The contract passed against the candidate in
    this process, without it ever being loaded into the agent; nothing is live. For a new component say also that you have no such tool yet:
    the announcement is for a tool you will gain, not one that changes.
+
+## When the seed version moved on
+
+The source tree can ship a newer seed of a component you already changed. Bring its change into
+your version; starting again from the seed would drop yours.
+
+1. If `describe_component` says there is nothing to bring across, stop: your keeper can accept the
+   seed version as it is.
+2. Prepare as usual, naming the seed version in the need ("bring in seed version 0.2.0"), so your
+   lineage records what you took in.
+3. For a tool, compare the new seed with the last one your lineage took in or started from. Read
+   both (`component.json`, `entry.ts`, `contract.ts`) at the `seed version:` path: under the host
+   root the same number may be your own version. For a skill or prompt the old seed is not kept:
+   compare the seed's copy with yours.
+4. Apply only the seed's change. Keep your changes and contract cases, add the seed's new cases,
+   and raise `sdk` in your `component.json` if the seed did. Where the two contradict, keep yours
+   and say so in the announcement.
 
 ## Calling an authenticated API
 
