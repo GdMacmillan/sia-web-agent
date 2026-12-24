@@ -41,6 +41,8 @@ import { resetConfig } from "../../src/config/index.js";
 const EXPECTED_TOOL_NAMES = [
   "search",
   "bash",
+  "bash_output",
+  "bash_kill",
   "web_search",
   "web_extract",
   "web_crawl",

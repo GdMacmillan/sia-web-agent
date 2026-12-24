@@ -40,8 +40,14 @@ export const TOOL_BUDGETS: Readonly<Record<string, number>> = Object.freeze({
  * get_log_context, summarize_log_errors), which measure about 6,485
  * characters together (the rest of the set was 26,547). The headroom above
  * the measured total is the same as before.
+ *
+ * Raised again, to 37,100, for the two background-job tools (bash_output and
+ * bash_kill, about 970 characters together) and the longer bash definition
+ * (run_in_background and its guidance), which measure 35,753 characters
+ * together with the rest (the set was 34,377); the headroom above the
+ * measured total is the same as before (1,323), rounded up to the next 100.
  */
-export const TOTAL_TOOL_BUDGET = 35_700;
+export const TOTAL_TOOL_BUDGET = 37_100;
 
 /** The cap that applies to one tool. */
 export function budgetFor(name: string): number {

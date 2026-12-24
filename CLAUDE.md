@@ -133,7 +133,21 @@ the orchestrator:
   conversation (see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#files-the-model-looks-at)).
 - **Search** (`custom-tools.ts`): `search` — ripgrep-based codebase
   search
-- **Bash** (`tools/bash-tool.ts`): `bash` — shell command execution
+- **Bash** (`tools/bash-tool.ts`, `tools/bash-jobs.ts`): `bash` — shell
+  command execution; output over 30,000 characters keeps its start and end,
+  and a timed-out command returns the output it had. `run_in_background`
+  starts a command detached in its own process group with its output in a
+  log file under the temp directory and its exit code in a file beside it;
+  `bash_output` reads a job's status and new output (optionally waiting),
+  `bash_kill` stops its whole process group. A job belongs to the thread
+  that started it (a call with no thread id cannot start one), at most four
+  per thread run at once, and each is stopped after six hours. On POSIX each
+  job's shell carries a watchdog that checks every 2 seconds that the agent
+  still exists and, once it does not, ends the job's process group (TERM,
+  then KILL about 5 seconds later), so a job ends within a few seconds after
+  the agent stops, however it stops. Windows has no process groups: the
+  host's job object ends the agent's descendants there. An exit hook is a
+  second line of defence.
 - **Web** (`tools/web-search-tool.ts`): `web_search`, `web_extract`,
   `web_crawl`, `web_map` over Tavily. Registered all-or-nothing: with no
   `TAVILY_API_KEY` none of the four is advertised, and the
@@ -315,8 +329,8 @@ All filesystem tool ops (`read_file`, `write_file`, `edit_file`, `ls`,
 `validatePathInProject(resolved)`. The guard prevents the agent from
 accessing files outside its project root.
 
-This boundary covers only the filesystem tools above. `bash` and
-`execute_code` are not covered by it — they run as ordinary child
+This boundary covers only the filesystem tools above. `bash` (and its
+background jobs) and `execute_code` are not covered by it — they run as ordinary child
 processes with the agent's own OS-level privileges and environment, with
 no path confinement of their own.
 

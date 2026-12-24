@@ -40,7 +40,7 @@ const CHECKLIST_TOOLS = [
 ];
 const SEARCH_TOOLS = ["search"];
 const WEB_SEARCH_TOOLS = ["web_search", "web_extract", "web_crawl", "web_map"];
-const BASH_TOOLS = ["bash"];
+const BASH_TOOLS = ["bash", "bash_output", "bash_kill"];
 const CODE_EXECUTION_TOOLS = ["execute_code"];
 
 /**
