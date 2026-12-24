@@ -45,10 +45,12 @@ const MAIN_BASELINE = [
   "PromptCachingMiddleware",
   "fileViewMiddleware",
   "situationContextMiddleware",
+  "runToolNoteMiddleware",
   "hostContextMiddleware",
   "stripMessageNamesMiddleware",
   "systemPromptCacheMiddleware",
   "knowledgeFormationMiddleware",
+  "_RunToolExclusionMiddleware",
 ];
 
 const SUBAGENT_BASELINE = [
@@ -65,9 +67,11 @@ const SUBAGENT_BASELINE = [
   "patchToolCallsMiddleware",
   "PromptCachingMiddleware",
   "fileViewMiddleware",
+  "runToolNoteMiddleware",
   "hostContextMiddleware",
   "stripMessageNamesMiddleware",
   "systemPromptCacheMiddleware",
+  "_RunToolExclusionMiddleware",
 ];
 
 const names = (list: readonly AgentMiddleware[] | undefined) =>

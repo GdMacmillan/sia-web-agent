@@ -26,7 +26,7 @@
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { z } from "zod/v3";
 
-export type HostNoteKind = "date" | "situation";
+export type HostNoteKind = "date" | "situation" | "tools";
 
 /** One recorded note. */
 export interface HostNote {
@@ -46,7 +46,7 @@ export const HostNotesStateSchema = z.object({
     .array(
       z.object({
         after: z.string(),
-        kind: z.enum(["date", "situation"]),
+        kind: z.enum(["date", "situation", "tools"]),
         text: z.string(),
       }),
     )

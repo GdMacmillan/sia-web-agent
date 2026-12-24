@@ -50,6 +50,12 @@ import {
   type CompiledSubAgent,
 } from "./middleware/index.js";
 import { mergeMiddlewareStack } from "./middleware/utils.js";
+import {
+  createRunToolExclusionMiddleware,
+  createRunToolNoteMiddleware,
+  RUN_TOOL_EXCLUSION_MIDDLEWARE_NAME,
+  RUN_TOOL_NOTE_MIDDLEWARE_NAME,
+} from "./middleware/run-tool-exclusion.js";
 import { createToolExclusionMiddleware } from "./middleware/tool_exclusion.js";
 import {
   createRemoteToolsMiddleware,
@@ -149,6 +155,8 @@ const SUBAGENT_MIDDLEWARE_NAME = "subAgentMiddleware";
  * against the stack actually assembled — happens in `createDeepAgent`.
  */
 export const KNOWN_MIDDLEWARE_NAMES: ReadonlySet<string> = new Set([
+  RUN_TOOL_EXCLUSION_MIDDLEWARE_NAME,
+  RUN_TOOL_NOTE_MIDDLEWARE_NAME,
   "autoContinueMiddleware",
   "capExhaustionMiddleware",
   "usageEventsMiddleware",
@@ -550,6 +558,7 @@ export async function createDeepAgent<
     // names dropped (a provider may turn them into text), then the prompt
     // cache breakpoints (system prompt and conversation) — innermost, after
     // every middleware that edits the system prompt or the messages.
+    createRunToolNoteMiddleware(),
     createHostContextMiddleware(),
     createStripMessageNamesMiddleware(),
     createSystemPromptCacheMiddleware(),
@@ -582,6 +591,7 @@ export async function createDeepAgent<
     }),
     createFileViewMiddleware({ backend: filesystemBackend }),
     createSituationContextMiddleware(),
+    createRunToolNoteMiddleware(),
     createHostContextMiddleware(),
     createStripMessageNamesMiddleware(),
     createSystemPromptCacheMiddleware({ modelId: orchestratorModel }),
@@ -637,11 +647,12 @@ export async function createDeepAgent<
   const subAgentMiddleware = createSubAgentMiddleware({
     defaultModel: model,
     defaultTools: tools,
-    defaultMiddleware: mergeMiddlewareStack(
-      subagentCoreMiddleware,
-      subagentCustom,
-      [],
-    ),
+    // The run's own tool exclusions hold in a sub-agent too. Outside the
+    // merge, so no custom entry replaces it.
+    defaultMiddleware: [
+      ...mergeMiddlewareStack(subagentCoreMiddleware, subagentCustom, []),
+      createRunToolExclusionMiddleware(),
+    ],
     defaultInterruptOn: interruptOn,
     subagents,
     generalPurposeAgent: true,
@@ -684,6 +695,11 @@ export async function createDeepAgent<
       createToolExclusionMiddleware(harnessProfile.excludedTools),
     ];
   }
+
+  // Tools the host turned off for this run, taken out last for the same
+  // reason. Added after the merge and the profile's exclusions, so neither can
+  // drop it.
+  mergedMiddleware = [...mergedMiddleware, createRunToolExclusionMiddleware()];
 
   return createAgent({
     model,

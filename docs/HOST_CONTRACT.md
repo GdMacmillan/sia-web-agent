@@ -817,7 +817,45 @@ host follow from that:
 
 ---
 
-## 7. Agent-side pointers
+## 7. Turning tools off for one run (optional)
+
+A host that lets different people talk to the same agent may allow some of
+them less. It names the tools one run may not use in the run's
+configuration:
+
+```json
+{ "config": { "configurable": { "thread_id": "…", "excluded_tools": ["bash", "mcp__docs"] } } }
+```
+
+An entry is a tool name, or `mcp__<server>` (also `mcp__<server>__*`) for
+every tool of a remote server. For that run the agent:
+
+- leaves the named tools out of every model request, whichever part of the
+  agent added them, and refuses a call to one without running it;
+- does the same in every sub-agent the run starts;
+- tells the model which tools are off, in a `tools` note in the conversation
+  (`ARCHITECTURE.md`, *Host context*), and tells it again when a later run on
+  the same thread has them back.
+
+A missing key, an empty list or a value that is not a list turns nothing off.
+What the host has to know:
+
+- **Set it yourself.** A request that starts a run should not be able to set
+  or clear the list; strip the key from anything a client sends.
+- **Code can stand in for other tools.** `bash`, `execute_code` and `eval` can
+  read and write files and reach the network, so turning off only
+  `write_file` or `web_search` stops the direct way and no more.
+- **Threads the run opens are runs of their own.** `start_self_task` opens a
+  thread with `metadata.parent_thread_id`; a host that wants the limit to hold
+  there passes the same list to that thread's runs.
+- **It is a guardrail, not a sandbox.** The agent process enforces it on
+  itself, and an agent may change its own source.
+
+---
+
+## 8. Agent-side pointers
+
+- Per-run tool exclusion: `src/middleware/run-tool-exclusion.ts`.
 
 - Middleware: `src/middleware/usage-events.ts` —
   `createUsageEventsMiddleware`.

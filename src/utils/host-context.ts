@@ -40,6 +40,8 @@ export type HostContextSource = "host" | "memory" | "server";
  *   process (source drift, the upstreams it offers), refreshed in the
  *   background. Kept in its place like the date, and sent again when it says
  *   something new.
+ * - `tools`: which tools the host turned off for this run, or that none is
+ *   off any more. Kept in its place like the date.
  * - `file`: a file `read_file` named that has to be looked at rather than
  *   read (an image, a scanned PDF), attached to the request after the tool
  *   results that named it, or the reason it could not be.
@@ -47,7 +49,14 @@ export type HostContextSource = "host" | "memory" | "server";
  *   one section per server, at the head of the request.
  */
 export type HostContextKind =
-  "skills" | "date" | "briefing" | "memory" | "situation" | "file" | "servers";
+  | "skills"
+  | "date"
+  | "briefing"
+  | "memory"
+  | "situation"
+  | "tools"
+  | "file"
+  | "servers";
 
 /** The tag that delimits host context. */
 export const HOST_CONTEXT_TAG = "host-context";

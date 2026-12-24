@@ -126,6 +126,7 @@ supplied the text before the text itself:
 | `host` | `briefing` | A system-role message the host wrote into the history (a chat-room briefing, say). | Where it sits in the history. |
 | `host` | `file` | A file `read_file` named that has to be looked at rather than read (an image, a scanned PDF): one line per file, followed in the same message by the file itself, or the reason it could not be shown (`src/middleware/file-view.ts`). | Right after the tool results that named it, in the turn that read it. |
 | `host` | `situation` | What the host currently reports about this process: source drift against the staged version, the upstreams it offers components (`src/middleware/situation-context.ts`, cached stale-while-revalidate). | After the latest message when it is first known, and there on every later request. Sent again further down only when it says something new. |
+| `host` | `tools` | Which tools the host turned off for this run (`src/middleware/run-tool-exclusion.ts`, `HOST_CONTRACT.md` §7), or that none is off any more. | Like `situation`. Never sent on a thread where nothing was ever turned off. |
 | `host` | `date` | `Today's date: YYYY-MM-DD`, local time, and that a later date note replaces it. | After the latest message when it is first needed, and there on every later request. A new day adds another further down. |
 | `memory` | `memory` | Related graph-memory entries attached to a search-type tool result. | Appended to that tool result. |
 
@@ -141,7 +142,7 @@ checkpointed with it.
 
 A request starts with the whole of the one before it, which both a
 provider's prompt cache and Claude's check on earlier thinking blocks depend
-on. That is why the `date` and `situation` notes stay where they were first
+on. That is why the `date`, `situation` and `tools` notes stay where they were first
 sent: each is recorded in the state field `hostNotes` against the message it
 followed (`src/utils/host-notes.ts`), and put back there every time. When
 summarization takes that message away, the note is sent again. Context added
@@ -542,7 +543,8 @@ filters the merged stack **post-merge** (required scaffolding —
 `FilesystemMiddleware`, `subAgentMiddleware` — is always protected);
 `excludedTools` appends `_ToolExclusionMiddleware`
 (`middleware/tool_exclusion.ts`) so exclusions catch every
-tool-injecting middleware; and `toolDescriptionOverrides` feed
+tool-injecting middleware; `_RunToolExclusionMiddleware` follows it
+in both stacks for the tools a host turns off for a single run; and `toolDescriptionOverrides` feed
 `createFilesystemTools` and the subagent `task` description.
 
 **Serialization** (`profiles/harness.ts`) is deliberate, not incidental:
