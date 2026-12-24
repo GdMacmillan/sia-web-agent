@@ -103,6 +103,39 @@ describe("shared rules", () => {
     expect(shared).toMatch(/never present unverified or unfinished work as done/);
   });
 
+  it("asks for checks to be run and named", () => {
+    expect(shared).toMatch(/Run the checks that apply and name them/);
+  });
+
+  it("asks where each fact came from and calls a guess unconfirmed", () => {
+    expect(shared).toMatch(/Say where each fact, cause, rule or permission came from/);
+    expect(shared).toMatch(/seen, told \(by whom\), or worked out/);
+    expect(shared).toMatch(/Worked out is unconfirmed/);
+  });
+
+  it("says a mention is not proof and a cut-off source is read at its origin", () => {
+    expect(shared).toMatch(/Read a cut-off source at its origin/);
+    expect(shared).toMatch(/A mention is not proof/);
+  });
+
+  it("names the authority checked before calling something a fix or a risk", () => {
+    expect(shared).toMatch(/name the authority you checked/);
+  });
+
+  it("quotes a refusal and names no permission it did not name", () => {
+    expect(shared).toMatch(/Quote a refusal; name no permission or setting it did not name/);
+  });
+
+  it("does the unblocked work and asks for every missing piece together", () => {
+    expect(shared).toMatch(/do every part that does not depend on it/);
+    expect(shared).toMatch(/ask for every missing piece together in the same turn/);
+    expect(shared).toMatch(/compare what the task needs with what you hold/);
+  });
+
+  it("stays small, since it is in every turn's system message", () => {
+    expect(shared.length).toBeLessThan(1400);
+  });
+
   it("reaches every agent's assembled prompt", async () => {
     for (const agent of ["manager", "plan", "research", "answer"] as const) {
       const prompt = await getSystemPrompt(agent);
@@ -142,5 +175,19 @@ describe("manager — changing its own skills and prompts", () => {
     const adaptive = section(manager, "Adaptive Memory");
     expect(adaptive).toMatch(/as a `prompt-manager` version your keeper accepts/);
     expect(adaptive).not.toMatch(/This section is yours to write/);
+  });
+});
+
+describe("manager — search hits and missing tools", () => {
+  const manager = loadPromptFile("manager");
+
+  it("treats every relevant search hit as a candidate", () => {
+    expect(manager).toMatch(/those entries and every relevant search hit as candidates/);
+  });
+
+  it("makes a missing tool a self-task trigger but missing access a question", () => {
+    const tools = section(manager, "Changing one of your own tools");
+    expect(tools).toMatch(/a capability no tool of yours provides/);
+    expect(tools).toMatch(/Missing access \(a host, a folder, a key\) is different: ask the person/);
   });
 });

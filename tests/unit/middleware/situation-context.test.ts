@@ -82,14 +82,20 @@ describe("formatAgentSourceLine", () => {
 });
 
 describe("formatUpstreamsLine", () => {
-  it("names the upstreams, says none for an empty list, and is silent when unknown", () => {
+  it("names each upstream with its address, says none for an empty list, and is silent when unknown", () => {
     expect(
       formatUpstreamsLine([
         { name: "github", host: "api.github.com" },
         { name: "weather", host: "api.example.com" },
       ]),
-    ).toBe("Upstreams the host offers your components: github, weather.");
-    expect(formatUpstreamsLine([])).toBe("Upstreams the host offers your components: none.");
+    ).toBe("Upstreams the host calls for you: github (api.github.com), weather (api.example.com).");
+    expect(
+      formatUpstreamsLine([
+        { name: "local", host: "" },
+        { name: "", host: "x.example.com" },
+      ]),
+    ).toBe("Upstreams the host calls for you: local.");
+    expect(formatUpstreamsLine([])).toBe("Upstreams the host calls for you: none.");
     expect(formatUpstreamsLine(undefined)).toBeUndefined();
   });
 });
@@ -104,7 +110,7 @@ describe("formatSituation / situationContextMessage", () => {
     expect(situationContextMessage(body).text).toBe(
       `<host-context source="host" kind="situation">\n${HOST_CONTEXT_TRUST.host}\n` +
         "Agent source: unchanged from version 1.0.0 as the host staged it.\n" +
-        "Upstreams the host offers your components: none.\n" +
+        "Upstreams the host calls for you: none.\n" +
         "</host-context>",
     );
   });
@@ -241,7 +247,7 @@ describe("createSituationContextMiddleware", () => {
     expect(seen[0]).toBe(human);
     expect(seen).toHaveLength(2);
     expect(seen[1].text).toBe(
-      `<host-context source="host" kind="situation">\n${HOST_CONTEXT_TRUST.host}\nUpstreams the host offers your components: github.\n</host-context>`,
+      `<host-context source="host" kind="situation">\n${HOST_CONTEXT_TRUST.host}\nUpstreams the host calls for you: github (api.github.com).\n</host-context>`,
     );
   });
 
@@ -314,7 +320,7 @@ describe("createSituationContextMiddleware", () => {
     });
     const seen = await capture(middleware);
     expect(seen.at(-1)!.text).toContain(
-      "Agent source: unchanged from version 2.0.0 as the host staged it.\nUpstreams the host offers your components: none.",
+      "Agent source: unchanged from version 2.0.0 as the host staged it.\nUpstreams the host calls for you: none.",
     );
     expect(seenAuth).toEqual(["Bearer tok", "Bearer tok"]);
   });

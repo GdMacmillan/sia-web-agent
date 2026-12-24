@@ -116,6 +116,10 @@ memory being unreachable never stops an iteration.
    (widen its schema to the inputs it takes, replace the echo with the behaviour) and replace the
    echo case with cases that prove it. The tool's `description` is what you will read when deciding
    to call it later; write it for that reader.
+
+   A tool you build reports honestly too: its output says what was checked, where each fact came
+   from and what could not be checked, and labels any reminder or heuristic as the tool's own,
+   never as the project's rule.
 4. **Run the contract against the version, not `current`.** `run_component_contract` with the
    version `prepare_component_version` or `create_component` returned. Read the error text; fix; run again. Stop after
    three edit/run rounds — a need that resists three attempts deserves a person's eyes, not a
