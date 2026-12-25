@@ -55,12 +55,12 @@ export const SKILL_DESCRIPTION_MAX_CHARS = 1024;
 
 /** Largest prompt, in bytes, by role. */
 export const PROMPT_BYTE_BUDGETS: Readonly<Record<PromptRole, number>> = {
-  manager: 15_000,
+  manager: 15_300,
   planner: 4_000,
   researcher: 4_200,
   answer: 3_200,
   "no-web-search": 1_600,
-  shared: 1_200,
+  shared: 1_600,
 };
 
 /**

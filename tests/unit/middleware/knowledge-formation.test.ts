@@ -18,7 +18,10 @@ import {
   afterEach,
 } from "@jest/globals";
 import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
-import { createKnowledgeFormationMiddleware } from "../../../src/middleware/knowledge-formation.js";
+import {
+  createKnowledgeFormationMiddleware,
+  normalizeTitle,
+} from "../../../src/middleware/knowledge-formation.js";
 import {
   loadExtractionConfig,
   SENSITIVITY_PRESETS,
@@ -379,6 +382,7 @@ describe("Knowledge Formation Middleware", () => {
               tags: ["test"],
               priority: "medium",
               confidence: 0.9,
+              basis: "observed",
             },
           ],
         }),
@@ -1567,6 +1571,711 @@ describe("Knowledge Formation Middleware", () => {
 
       expect(mockModel.invoke).toHaveBeenCalledTimes(2);
       expect(updateMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("where a stored note came from", () => {
+    const RUN = { configurable: { thread_id: "t7", run_id: "r7" } };
+    const REFUSAL_MESSAGES = [
+      new HumanMessage("Why was my booking refused?"),
+      new AIMessage("Let me check."),
+      new ToolMessage("Booking refused: code 403", "tool_1"),
+      new AIMessage("Refused, probably a members-only rule."),
+    ];
+    const GUESS = {
+      entity_type: "decision",
+      title: "Venue bookings need membership",
+      content:
+        "The venue only takes bookings from members, which is why the booking was refused.",
+      confidence: 0.9,
+    };
+
+    /** Run one turn whose extractor returned this learning; return what was stored. */
+    async function storedFrom(
+      learning: Record<string, unknown>,
+      messages: unknown[] = REFUSAL_MESSAGES,
+    ) {
+      mockModel.invoke.mockResolvedValue({
+        content: JSON.stringify({
+          learnings: [{ tags: ["booking"], priority: "medium", ...learning }],
+        }),
+      });
+      const storeMock = storedResponseMock();
+      _setMemoryAdapterForTests(
+        makeStubAdapter({
+          searchEntities: jest.fn(async () => emptySearchResponse()) as any,
+          storeEntity: storeMock as any,
+        }),
+      );
+      const middleware = createKnowledgeFormationMiddleware({
+        model: mockModel as any,
+      });
+      await middleware.beforeAgent?.({ messages } as any, RUN as any);
+      await middleware.afterAgent?.({ messages } as any, RUN as any);
+      await jest.runAllTimersAsync();
+      expect(storeMock).toHaveBeenCalledTimes(1);
+      const request = (storeMock.mock.calls[0] as any[])[0] as {
+        metadata: Record<string, any>;
+      };
+      return {
+        ...request.metadata,
+        custom: request.metadata.custom_metadata as Record<string, any>,
+      };
+    }
+
+    it("stores a worked-out learning as unconfirmed, never as a decision, with a capped confidence", async () => {
+      const stored = await storedFrom({
+        ...GUESS,
+        basis: "inferred",
+        confirm_by: "the venue's booking terms",
+      });
+
+      expect(stored.entity_type).toBe("note");
+      expect(stored.title).toBe("[unconfirmed] Venue bookings need membership");
+      expect(stored.content).toContain("Unconfirmed");
+      expect(stored.content).toContain("the venue's booking terms");
+      expect(stored.content).toContain("only takes bookings from members");
+      expect(stored.tags).toEqual(
+        expect.arrayContaining(["unconfirmed", "auto-extracted"]),
+      );
+      expect(stored.custom.extraction_confidence).toBe(0.5);
+      expect(stored.custom.basis).toBe("inferred");
+      expect(stored.custom.proposed_type).toBe("decision");
+      expect(stored.custom.origin).toEqual({
+        thread_id: "t7",
+        run_id: "r7",
+      });
+    });
+
+    it("stores an observed learning with its confidence, type and title", async () => {
+      const stored = await storedFrom({
+        ...GUESS,
+        title: "Booking refused with code 403",
+        content: "The booking was refused with code 403.",
+        basis: "observed",
+      });
+
+      expect(stored.entity_type).toBe("decision");
+      expect(stored.title).toBe("Booking refused with code 403");
+      expect(stored.content).toBe("The booking was refused with code 403.");
+      expect(stored.tags).not.toContain("unconfirmed");
+      expect(stored.custom.extraction_confidence).toBe(0.9);
+      expect(stored.custom.basis).toBe("observed");
+      expect(stored.custom.origin).toEqual({
+        thread_id: "t7",
+        run_id: "r7",
+      });
+    });
+
+    it("keeps who reported a reported learning", async () => {
+      const stored = await storedFrom({
+        ...GUESS,
+        title: "Venue takes members only",
+        content: "Dana said the venue takes bookings from members only.",
+        basis: "reported",
+        source: "Dana, the venue's manager",
+      });
+
+      expect(stored.title).toBe("Venue takes members only");
+      expect(stored.custom.basis).toBe("reported");
+      expect(stored.custom.reported_by).toBe("Dana, the venue's manager");
+      expect(stored.custom.extraction_confidence).toBe(0.9);
+    });
+
+    it("never treats a learning with no basis as observed", async () => {
+      const stored = await storedFrom({ ...GUESS });
+
+      expect(stored.title).toBe("[unconfirmed] Venue bookings need membership");
+      expect(stored.entity_type).toBe("note");
+      expect(stored.custom.basis).toBe("unspecified");
+      expect(stored.custom.extraction_confidence).toBe(0.5);
+    });
+
+    it("does not take an observed claim at its word in a run that called no tool", async () => {
+      const stored = await storedFrom({ ...GUESS, basis: "observed" }, [
+        new HumanMessage("Why?"),
+        new AIMessage("Let me think."),
+        new AIMessage("Maybe members only."),
+      ]);
+
+      expect(stored.title).toMatch(/^\[unconfirmed\] /);
+      expect(stored.custom.basis).toBe("unspecified");
+    });
+
+    it("still skips an unconfirmed note whose title matches a stored one", async () => {
+      mockModel.invoke.mockResolvedValue({
+        content: JSON.stringify({
+          learnings: [{ ...GUESS, basis: "inferred" }],
+        }),
+      });
+      const storeMock = storedResponseMock();
+      _setMemoryAdapterForTests(
+        makeStubAdapter({
+          searchEntities: jest.fn(async () => ({
+            ...emptySearchResponse(),
+            results: [
+              searchHit(
+                "conv_old",
+                "[unconfirmed] Venue bookings need membership",
+                "Unconfirmed: worked out.",
+              ),
+            ],
+          })) as any,
+          storeEntity: storeMock as any,
+        }),
+      );
+      const middleware = createKnowledgeFormationMiddleware({
+        model: mockModel as any,
+        reconcileModel: { invoke: jest.fn() } as any,
+      });
+      await middleware.beforeAgent?.({ messages: REFUSAL_MESSAGES } as any);
+      await middleware.afterAgent?.({ messages: REFUSAL_MESSAGES } as any);
+      await jest.runAllTimersAsync();
+
+      expect(storeMock).not.toHaveBeenCalled();
+    });
+
+    it("lets only an observed learning correct a stored note", async () => {
+      const compare = {
+        invoke: jest.fn(async () => ({
+          content: JSON.stringify({
+            verdicts: [
+              {
+                pair: 1,
+                verdict: "conflict",
+                old_text: "Booking is open to everyone.",
+                new_text: "Booking is for members only.",
+              },
+            ],
+          }),
+        })),
+      };
+      const note = {
+        id: "conv_rules",
+        type: "Conversation",
+        properties: {
+          user_input: "[note] Venue booking rules",
+          agent_output: "Booking is open to everyone.",
+          metadata: {
+            entity_type: "note",
+            title: "Venue booking rules",
+            status: "active",
+          },
+        },
+      };
+      const attempt = async (basis: string) => {
+        mockModel.invoke.mockResolvedValue({
+          content: JSON.stringify({
+            learnings: [
+              {
+                entity_type: "learning",
+                title: "Venue booking rules are members only",
+                content: "Booking is for members only at the venue.",
+                confidence: 0.9,
+                basis,
+              },
+            ],
+          }),
+        });
+        const update = jest.fn(async (req: { nodeId: string }) => ({
+          id: req.nodeId,
+          type: "Conversation",
+          properties: {},
+          version: 2,
+          changed_fields: ["content"],
+        }));
+        _setMemoryAdapterForTests(
+          makeStubAdapter({
+            searchEntities: jest.fn(async () => ({
+              ...emptySearchResponse(),
+              results: [note],
+            })) as any,
+            retrieveEntity: jest.fn(async () => note) as any,
+            updateEntity: update as any,
+            storeEntity: storedResponseMock() as any,
+          }),
+        );
+        const middleware = createKnowledgeFormationMiddleware({
+          model: mockModel as any,
+          reconcileModel: compare as any,
+        });
+        await middleware.beforeAgent?.({ messages: REFUSAL_MESSAGES } as any);
+        await middleware.afterAgent?.({ messages: REFUSAL_MESSAGES } as any);
+        await jest.runAllTimersAsync();
+        return update;
+      };
+
+      expect(await attempt("inferred")).not.toHaveBeenCalled();
+      expect(await attempt("reported")).not.toHaveBeenCalled();
+      expect(await attempt("observed")).toHaveBeenCalledTimes(1);
+    });
+
+    describe("confirming an unconfirmed note", () => {
+      const UNCONFIRMED_NOTE = {
+        id: "conv_guess",
+        type: "Conversation",
+        properties: {
+          user_input: "[note] [unconfirmed] Venue bookings need membership",
+          agent_output:
+            "Unconfirmed: worked out by the agent, not seen in a tool result or told by anyone. To confirm: the venue's booking terms.\n\nThe venue only takes bookings from members.",
+          metadata: {
+            entity_type: "note",
+            title: "[unconfirmed] Venue bookings need membership",
+            status: "active",
+            tags: ["booking", "unconfirmed", "auto-extracted"],
+            custom_metadata: {
+              basis: "inferred",
+              extraction_confidence: 0.5,
+              origin: { thread_id: "t1", run_id: "r1" },
+            },
+          },
+        },
+      };
+      const COMPARE_SAME = {
+        invoke: jest.fn(async () => ({
+          content: JSON.stringify({ verdicts: [{ pair: 1, verdict: "same" }] }),
+        })),
+      };
+
+      /** Run one turn against the stored guess; return the update it made, if any. */
+      async function runAgainstGuess(
+        learning: Record<string, unknown>,
+        reconcileModel: unknown,
+        adapter: Partial<IGraphMemoryAdapter> = {},
+        afterUpdate?: unknown,
+      ) {
+        mockModel.invoke.mockResolvedValue({
+          content: JSON.stringify({
+            learnings: [
+              {
+                entity_type: "learning",
+                tags: ["booking"],
+                priority: "medium",
+                confidence: 0.9,
+                ...learning,
+              },
+            ],
+          }),
+        });
+        let updated = false;
+        const update = jest.fn(async (req: { nodeId: string }) => {
+          updated = true;
+          return {
+            id: req.nodeId,
+            type: "Conversation",
+            properties: {},
+            version: 2,
+            changed_fields: ["content"],
+          };
+        });
+        const storeMock = storedResponseMock();
+        _setMemoryAdapterForTests(
+          makeStubAdapter({
+            searchEntities: jest.fn(async () => ({
+              ...emptySearchResponse(),
+              results: [UNCONFIRMED_NOTE],
+            })) as any,
+            retrieveEntity: jest.fn(async () =>
+              updated && afterUpdate ? afterUpdate : UNCONFIRMED_NOTE,
+            ) as any,
+            updateEntity: update as any,
+            storeEntity: storeMock as any,
+            ...adapter,
+          }),
+        );
+        const middleware = createKnowledgeFormationMiddleware({
+          model: mockModel as any,
+          reconcileModel: reconcileModel as any,
+        });
+        await middleware.beforeAgent?.(
+          { messages: REFUSAL_MESSAGES } as any,
+          RUN as any,
+        );
+        await middleware.afterAgent?.(
+          { messages: REFUSAL_MESSAGES } as any,
+          RUN as any,
+        );
+        await jest.runAllTimersAsync();
+        expect(storeMock).not.toHaveBeenCalled();
+        return update;
+      }
+
+      it("promotes the note when an observed learning repeats it", async () => {
+        const update = await runAgainstGuess(
+          {
+            title: "Venue bookings need membership",
+            content: "The venue's terms say bookings are for members only.",
+            basis: "observed",
+          },
+          COMPARE_SAME,
+        );
+
+        expect(update).toHaveBeenCalledTimes(1);
+        const sent = (update.mock.calls[0] as any[])[0] as {
+          properties: Record<string, any>;
+        };
+        const meta = sent.properties;
+        expect(meta.title).toBe("Venue bookings need membership");
+        expect(meta.content).toBe(
+          "The venue only takes bookings from members.",
+        );
+        expect(meta.tags).toEqual(["booking", "auto-extracted"]);
+        expect(meta.custom_metadata).toEqual(
+          expect.objectContaining({
+            basis: "observed",
+            extraction_confidence: 0.9,
+            confirmed_in: { thread_id: "t7", run_id: "r7" },
+          }),
+        );
+      });
+
+      it("promotes the note when an observed learning corrects it", async () => {
+        const update = await runAgainstGuess(
+          {
+            title: "Venue bookings need membership",
+            content: "The venue takes bookings from anyone over 18.",
+            basis: "observed",
+          },
+          {
+            invoke: jest.fn(async () => ({
+              content: JSON.stringify({
+                verdicts: [
+                  {
+                    pair: 1,
+                    verdict: "conflict",
+                    old_text: "The venue only takes bookings from members.",
+                    new_text: "The venue takes bookings from anyone over 18.",
+                  },
+                ],
+              }),
+            })),
+          },
+        );
+
+        const bodies = update.mock.calls.map(
+          (call) => (call as any[])[0].properties as Record<string, any>,
+        );
+        expect(bodies).toHaveLength(2);
+        expect(bodies[0].content).toContain("anyone over 18");
+        expect(bodies[1].title).toBe("Venue bookings need membership");
+        expect(bodies[1].tags).not.toContain("unconfirmed");
+        expect(bodies[1].custom_metadata.basis).toBe("observed");
+      });
+
+      it("does not promote the note when the correction renames it", async () => {
+        const update = await runAgainstGuess(
+          {
+            title: "Venue bookings need membership",
+            content: "The venue takes bookings from anyone over 18.",
+            basis: "observed",
+          },
+          {
+            invoke: jest.fn(async () => ({
+              content: JSON.stringify({
+                verdicts: [
+                  {
+                    pair: 1,
+                    verdict: "conflict",
+                    old_text: "The venue only takes bookings from members.",
+                    new_text: "The venue takes bookings from anyone over 18.",
+                    new_title: "Venue bookings need an adult",
+                  },
+                ],
+              }),
+            })),
+          },
+        );
+
+        expect(update).toHaveBeenCalledTimes(1);
+        const sent = (update.mock.calls[0] as any[])[0] as {
+          properties: Record<string, any>;
+        };
+        expect(sent.properties.title).toBe("Venue bookings need an adult");
+        expect(sent.properties.content).toContain("anyone over 18");
+        expect(sent.properties.custom_metadata.basis).toBe("inferred");
+      });
+
+      it("promotes every unconfirmed note the learning restates", async () => {
+        const second = {
+          ...UNCONFIRMED_NOTE,
+          id: "conv_guess_2",
+          properties: {
+            ...UNCONFIRMED_NOTE.properties,
+            user_input:
+              "[note] [unconfirmed] Venue booking requires membership",
+            metadata: {
+              ...UNCONFIRMED_NOTE.properties.metadata,
+              title: "[unconfirmed] Venue booking requires membership",
+            },
+          },
+        };
+        const update = await runAgainstGuess(
+          {
+            title: "Refused venue booking needs membership",
+            content: "The venue only takes bookings from members.",
+            basis: "observed",
+          },
+          {
+            invoke: jest.fn(async () => ({
+              content: JSON.stringify({
+                verdicts: [
+                  { pair: 1, verdict: "same" },
+                  { pair: 2, verdict: "same" },
+                ],
+              }),
+            })),
+          },
+          {
+            searchEntities: jest.fn(async () => ({
+              ...emptySearchResponse(),
+              results: [UNCONFIRMED_NOTE, second],
+            })) as any,
+            retrieveEntity: jest.fn(async (req: { nodeId: string }) =>
+              req.nodeId === "conv_guess_2" ? second : UNCONFIRMED_NOTE,
+            ) as any,
+            findSimilarEntities: jest.fn(async () => ({ results: [] })) as any,
+          },
+        );
+
+        const ids = update.mock.calls.map(
+          (call) => (call as any[])[0].nodeId,
+        );
+        expect(ids.sort()).toEqual(["conv_guess", "conv_guess_2"]);
+        for (const call of update.mock.calls) {
+          const sent = (call as any[])[0] as {
+            properties: Record<string, any>;
+          };
+          expect(sent.properties.custom_metadata.basis).toBe("observed");
+          expect(sent.properties.title).not.toContain("[unconfirmed]");
+        }
+      });
+
+      it("promotes the note matched by title and every other note judged the same", async () => {
+        const second = {
+          ...UNCONFIRMED_NOTE,
+          id: "conv_guess_2",
+          properties: {
+            ...UNCONFIRMED_NOTE.properties,
+            user_input:
+              "[note] [unconfirmed] Venue booking requires membership",
+            metadata: {
+              ...UNCONFIRMED_NOTE.properties.metadata,
+              title: "[unconfirmed] Venue booking requires membership",
+            },
+          },
+        };
+        const update = await runAgainstGuess(
+          {
+            title: "Venue bookings need membership",
+            content: "The venue only takes bookings from members.",
+            basis: "observed",
+          },
+          {
+            invoke: jest.fn(async () => ({
+              content: JSON.stringify({
+                verdicts: [
+                  { pair: 1, verdict: "same" },
+                  { pair: 2, verdict: "same" },
+                ],
+              }),
+            })),
+          },
+          {
+            searchEntities: jest.fn(async () => ({
+              ...emptySearchResponse(),
+              results: [UNCONFIRMED_NOTE, second],
+            })) as any,
+            retrieveEntity: jest.fn(async (req: { nodeId: string }) =>
+              req.nodeId === "conv_guess_2" ? second : UNCONFIRMED_NOTE,
+            ) as any,
+            findSimilarEntities: jest.fn(async () => ({ results: [] })) as any,
+          },
+        );
+
+        const ids = update.mock.calls.map(
+          (call) => (call as any[])[0].nodeId,
+        );
+        expect(ids.sort()).toEqual(["conv_guess", "conv_guess_2"]);
+        for (const call of update.mock.calls) {
+          const sent = (call as any[])[0] as {
+            properties: Record<string, any>;
+          };
+          expect(sent.properties.custom_metadata.basis).toBe("observed");
+        }
+      });
+
+      it("does not promote the note when an inferred learning repeats it", async () => {
+        const update = await runAgainstGuess(
+          {
+            title: "Venue bookings need membership",
+            content: "Probably members only.",
+            basis: "inferred",
+          },
+          COMPARE_SAME,
+        );
+
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      describe("a learning whose title differs from the note's", () => {
+        const OTHER = {
+          title: "Booking refused for lack of membership",
+          content: "The venue only takes bookings from members.",
+        };
+        const NO_VERDICT = {
+          invoke: jest.fn(async () => ({
+            content: JSON.stringify({ verdicts: [] }),
+          })),
+        };
+        const noScore = {
+          findSimilarEntities: jest.fn(async () => ({ results: [] })) as any,
+        };
+        const scoredMatch = {
+          findSimilarEntities: jest.fn(async () => ({
+            results: [{ id: "conv_guess", similarity: 0.95 }],
+          })) as any,
+        };
+
+        it("does not promote the note when an inferred learning is judged the same", async () => {
+          const update = await runAgainstGuess(
+            { ...OTHER, basis: "inferred" },
+            COMPARE_SAME,
+            noScore,
+          );
+          expect(update).not.toHaveBeenCalled();
+        });
+
+        it("promotes the note once when an observed learning is judged the same", async () => {
+          const update = await runAgainstGuess(
+            { ...OTHER, basis: "observed" },
+            COMPARE_SAME,
+            noScore,
+          );
+          expect(update).toHaveBeenCalledTimes(1);
+          const sent = (update.mock.calls[0] as any[])[0] as {
+            nodeId: string;
+            properties: Record<string, any>;
+          };
+          expect(sent.nodeId).toBe("conv_guess");
+          expect(sent.properties.custom_metadata.basis).toBe("observed");
+        });
+
+        it("skips a score match without promoting it when no comparison names the note", async () => {
+          const update = await runAgainstGuess(
+            { ...OTHER, basis: "observed" },
+            NO_VERDICT,
+            scoredMatch,
+          );
+          expect(update).not.toHaveBeenCalled();
+        });
+
+        it("promotes a score match once when the comparison says the note is the same", async () => {
+          const update = await runAgainstGuess(
+            { ...OTHER, basis: "observed" },
+            COMPARE_SAME,
+            scoredMatch,
+          );
+          expect(update).toHaveBeenCalledTimes(1);
+          const sent = (update.mock.calls[0] as any[])[0] as {
+            nodeId: string;
+          };
+          expect(sent.nodeId).toBe("conv_guess");
+        });
+
+        it("promotes a note the comparison calls the same even when the score match was not compared", async () => {
+          const second = {
+            ...UNCONFIRMED_NOTE,
+            id: "conv_guess_2",
+            properties: {
+              ...UNCONFIRMED_NOTE.properties,
+              user_input:
+                "[note] [unconfirmed] Venue booking requires membership",
+              metadata: {
+                ...UNCONFIRMED_NOTE.properties.metadata,
+                title: "[unconfirmed] Venue booking requires membership",
+              },
+            },
+          };
+          const update = await runAgainstGuess(
+            { ...OTHER, basis: "observed" },
+            {
+              invoke: jest.fn(async () => ({
+                content: JSON.stringify({
+                  verdicts: [{ pair: 2, verdict: "same" }],
+                }),
+              })),
+            },
+            {
+              ...scoredMatch,
+              searchEntities: jest.fn(async () => ({
+                ...emptySearchResponse(),
+                results: [UNCONFIRMED_NOTE, second],
+              })) as any,
+              retrieveEntity: jest.fn(async (req: { nodeId: string }) =>
+                req.nodeId === "conv_guess_2" ? second : UNCONFIRMED_NOTE,
+              ) as any,
+            },
+          );
+          expect(update).toHaveBeenCalledTimes(1);
+          const sent = (update.mock.calls[0] as any[])[0] as {
+            nodeId: string;
+          };
+          expect(sent.nodeId).toBe("conv_guess_2");
+        });
+      });
+
+      it("strips the caution line from the corrected content when a correction promotes the note", async () => {
+        const corrected = {
+          ...UNCONFIRMED_NOTE,
+          properties: {
+            ...UNCONFIRMED_NOTE.properties,
+            agent_output:
+              "Unconfirmed: worked out by the agent, not seen in a tool result or told by anyone. To confirm: the venue's booking terms.\n\nThe venue takes bookings from anyone over 18.",
+          },
+        };
+        const update = await runAgainstGuess(
+          {
+            title: "Venue bookings need membership",
+            content: "The venue takes bookings from anyone over 18.",
+            basis: "observed",
+          },
+          {
+            invoke: jest.fn(async () => ({
+              content: JSON.stringify({
+                verdicts: [
+                  {
+                    pair: 1,
+                    verdict: "conflict",
+                    old_text: "The venue only takes bookings from members.",
+                    new_text: "The venue takes bookings from anyone over 18.",
+                  },
+                ],
+              }),
+            })),
+          },
+          {},
+          corrected,
+        );
+        const bodies = update.mock.calls.map(
+          (call) => (call as any[])[0].properties as Record<string, any>,
+        );
+        expect(bodies).toHaveLength(2);
+        expect(bodies[1].content).toBe(
+          "The venue takes bookings from anyone over 18.",
+        );
+      });
+    });
+
+    it("strips only the unconfirmed label when comparing titles", () => {
+      expect(normalizeTitle("[unconfirmed] Venue bookings")).toBe(
+        normalizeTitle("Venue bookings"),
+      );
+      expect(normalizeTitle("Unconfirmed reports of a closure")).not.toBe(
+        normalizeTitle("Reports of a closure"),
+      );
+      expect(normalizeTitle("[draft] Venue bookings")).not.toBe(
+        normalizeTitle("Venue bookings"),
+      );
     });
   });
 

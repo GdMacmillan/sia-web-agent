@@ -387,6 +387,28 @@ to know what another was told.
   never stored as a new entity. The score says how durable and how worth
   recalling a learning is, not whether it is true, so one the run saw for
   itself may still correct a stored note (below).
+- **Where a note came from.** Extraction marks each learning `observed`
+  (a tool result in the run showed it), `reported` (someone said it) or
+  `inferred` (the run worked it out). Every stored note keeps that in its
+  metadata as `basis`, with `origin` (`thread_id` and `run_id`), and a
+  reported note keeps `reported_by` when the extractor named who. An inferred
+  learning, one with no basis, and one that claims a tool result in a run
+  that called no tool are stored as unconfirmed: the title starts with
+  `[unconfirmed]`, the content opens with a line saying it was worked out and
+  what would confirm it (`confirm_by` in the metadata), the note is tagged
+  `unconfirmed`, it is never a `decision` (a `decision` is stored as a
+  `note`, and `proposed_type` keeps the original), and its stored
+  `extraction_confidence` is at most 0.5. The confidence bar above still
+  judges the extractor's own score. A later learning with the same title
+  matches such a note, the label aside. When a later learning the run saw
+  for itself (`observed`) repeats or corrects an unconfirmed note, the note is
+  promoted: the label, the opening line and the tag go, `basis` becomes
+  `observed`, `extraction_confidence` takes the new learning's score, and
+  `confirmed_in` records the run that confirmed it. The note keeps `confirm_by`
+  and `proposed_type` as a record of what it was. Only a comparison that says
+  the learning is the same, or finds that it corrects the note without renaming
+  it, promotes the note; a match on title or score alone does not. An inferred
+  learning never promotes a note.
 - **Duplicates.** A learning is skipped when an entity with the same title
   exists (compared ignoring case, punctuation and spacing), or when memory
   scores it at or above `KNOWLEDGE_FORMATION_DEDUP_THRESHOLD` against an
