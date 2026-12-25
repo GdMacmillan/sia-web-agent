@@ -269,7 +269,7 @@ describe("system prompt stability across turns", () => {
       expect(reports[0].text).toBe(
         `${SITUATION_TAG}\n${HOST_CONTEXT_TRUST.host}\n` +
           "Agent source: 1 file differs from version 0.13.0 as the host staged it (modified: prompts/manager.md).\n" +
-          "Upstreams the host offers your components: weather.\n" +
+          "Upstreams the host calls for you: weather (api.example.com).\n" +
           "</host-context>",
       );
     }
