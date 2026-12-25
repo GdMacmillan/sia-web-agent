@@ -11,36 +11,35 @@
  * Features:
  * - Platform shell resolution (cmd.exe / sh) via `shell: true`
  * - Native exit-code reporting
- * - Timeout via AbortController (default 2min, clamp 1s–10min)
- * - Output truncation for large results (30KB limit)
+ * - Timeout via AbortController (default 2min, clamp 1s–10min); a timed-out
+ *   command returns the output it had produced
+ * - Output clipped to 30KB, keeping the start and the end
+ * - `run_in_background` for commands that outlast the timeout (see
+ *   bash-jobs.ts); `bash_output` and `bash_kill` read and stop them
  */
 
 import { DynamicStructuredTool } from "@langchain/core/tools";
 import { z } from "zod";
-import { spawn, type ChildProcess } from "child_process";
+import { spawn } from "child_process";
 import { tmpdir } from "node:os";
+import type { RunnableConfig } from "@langchain/core/runnables";
+import {
+  clipOutput,
+  createBashKillTool,
+  createBashOutputTool,
+  killProcessTree,
+  MAX_CALL_MS,
+  startBackgroundJob,
+  threadIdFrom,
+  truthy,
+} from "./bash-jobs.js";
 
 /** Default command timeout (2 minutes). */
 const DEFAULT_TIMEOUT_MS = 120000;
 /** Minimum command timeout (1 second). */
 const MIN_TIMEOUT_MS = 1000;
 /** Maximum command timeout (10 minutes). */
-const MAX_TIMEOUT_MS = 600000;
-/**
- * Grace period between SIGTERM and SIGKILL when reaping a timed-out
- * command's process group on POSIX. Gives well-behaved descendants a
- * moment to exit before the follow-up SIGKILL.
- */
-const PROCESS_GROUP_KILL_GRACE_MS = 1000;
-
-/**
- * Clip long strings to prevent token overflow
- */
-function clipOutput(content: string, maxChars: number = 30000): string {
-  if (content.length <= maxChars) return content;
-  return content.slice(0, maxChars) + "\n\n...[truncated]...";
-}
-
+const MAX_TIMEOUT_MS = MAX_CALL_MS;
 /**
  * Combine stdout and stderr into a single output string
  */
@@ -49,51 +48,6 @@ function combineOutput(stdout: string, stderr: string): string {
   if (stdout) parts.push(stdout);
   if (stderr) parts.push(stderr);
   return parts.join("\n").trim();
-}
-
-/**
- * Reap a timed-out command, matching each platform's process model.
- *
- * On Windows `detached` means "own console", not "own process group", and
- * negative PIDs aren't meaningful — so this stays a plain `child.kill()`,
- * same as before.
- *
- * On POSIX the child was spawned `detached`, which makes its pid double as
- * its process group id. A bare `child.kill()` only reaches the shell
- * itself; a command that backgrounds work (`sleep 30 &`) or forks a
- * long-running descendant leaves it running past the timeout. Killing the
- * negative pid reaches the whole group instead. SIGTERM first, then a
- * SIGKILL follow-up after a grace period for anything that ignored it.
- * Both signals are best-effort: the group (or the whole process) may
- * already be gone by the time either fires.
- */
-function killTimedOutChild(child: ChildProcess): void {
-  if (process.platform === "win32") {
-    try {
-      child.kill();
-    } catch {
-      // best effort
-    }
-    return;
-  }
-
-  if (child.pid === undefined) return; // spawn never produced a pid
-
-  try {
-    process.kill(-child.pid, "SIGTERM");
-  } catch {
-    // Group already gone (ESRCH) — nothing left to signal.
-  }
-
-  const pid = child.pid;
-  const killer = setTimeout(() => {
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      // Already reaped by SIGTERM, or gone — harmless.
-    }
-  }, PROCESS_GROUP_KILL_GRACE_MS);
-  killer.unref?.();
 }
 
 /**
@@ -152,20 +106,31 @@ function runCommand(
       // preserves that path for anything relying on it. The explicit kill
       // below is what actually reaches the rest of a POSIX process group.
       controller.abort();
-      killTimedOutChild(child);
+      killProcessTree(child);
     }, timeoutMs);
     timer.unref?.();
 
+    // A decoding stream keeps a multi-byte character that arrives split
+    // across two chunks whole.
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (data) => {
-      stdout += data.toString();
+      stdout += data;
     });
     child.stderr?.on("data", (data) => {
-      stderr += data.toString();
+      stderr += data;
     });
+
+    // A timeout still returns what the command printed before it: the last
+    // lines usually say how far it got.
+    const timeoutResult = () =>
+      `Command timed out after ${timeoutMs}ms\n\nOutput before the timeout:\n${
+        clipOutput(combineOutput(stdout, stderr)) || "(no output)"
+      }`;
 
     child.on("error", (error: NodeJS.ErrnoException) => {
       if (timedOut) {
-        finish(`Command timed out after ${timeoutMs}ms`);
+        finish(timeoutResult());
         return;
       }
       // Shell missing / failed to spawn — fail fast with a clear message.
@@ -174,10 +139,10 @@ function runCommand(
 
     child.on("close", (code, signal) => {
       if (timedOut) {
-        finish(`Command timed out after ${timeoutMs}ms`);
+        finish(timeoutResult());
         return;
       }
-      const combined = combineOutput(stdout, stderr);
+      const combined = clipOutput(combineOutput(stdout, stderr));
       if (code === 0) {
         finish(combined || "(no output)");
       } else if (code === null) {
@@ -201,9 +166,9 @@ function runCommand(
  *
  * @param projectRoot The project root directory (working directory for commands)
  * @param tempDir The writable directory for scratch files, named in the
- *   description. A confined process may be denied the system-wide temp
- *   directory, and an agent that never reads the environment block (a
- *   sub-agent) learns the usable one here.
+ *   description and used for background jobs' log files. A confined process
+ *   may be denied the system-wide temp directory, and an agent that never
+ *   reads the environment block (a sub-agent) learns the usable one here.
  * @returns Configured bash tool
  */
 export function createBashTool(
@@ -218,7 +183,9 @@ export function createBashTool(
 
 Use it for builds and tests, git inspection (status, diff, log), package management, and other commands that need a shell. To read, edit, write or search files, prefer read_file, edit_file, write_file, grep and search.
 
-Each call runs in a fresh shell (cmd.exe on Windows, sh elsewhere): the working directory and exported variables do not persist, so prefix 'cd <dir> && ...' when a command needs a project subdirectory. For a file anywhere else, pass its absolute path and stay where you are: a shell can write temporary files where it runs (a heredoc may), which fails in a read-only directory. Chain dependent commands with &&. Output over 30,000 characters is truncated.
+Each call runs in a fresh shell (cmd.exe on Windows, sh elsewhere): the working directory and exported variables do not persist, so prefix 'cd <dir> && ...' when a command needs a project subdirectory. For a file anywhere else, pass its absolute path and stay where you are: a shell can write temporary files where it runs (a heredoc may), which fails in a read-only directory. Chain dependent commands with &&. Output over 30,000 characters keeps its start and end.
+
+A command that may run longer than 10 minutes (an install, a test suite, a build): set run_in_background. It returns a job id at once; read it with bash_output, stop it with bash_kill. A job ends within a few seconds after the agent stops, and none runs past 6 hours.
 
 Working directory: ${projectRoot}
 Temp directory (writable; put scratch files here, not in /tmp): ${tempDir}`,
@@ -235,20 +202,47 @@ Temp directory (writable; put scratch files here, not in /tmp): ${tempDir}`,
         .number()
         .optional()
         .describe("Timeout in ms (default 120000, max 600000)"),
+      // A string is accepted because models sometimes send "true"; it is
+      // coerced in `func` (a transform would break the advertised schema).
+      run_in_background: z
+        .union([z.boolean(), z.string()])
+        .optional()
+        .describe("Start detached and return a job id; timeout is ignored"),
     }),
 
-    func: async ({ command, description: _description, timeout }) => {
+    func: async (
+      {
+        command,
+        description: _description,
+        timeout,
+        run_in_background,
+      }: {
+        command: string;
+        description?: string;
+        timeout?: number;
+        run_in_background?: boolean | string;
+      },
+      _runManager?: unknown,
+      config?: RunnableConfig,
+    ) => {
       try {
+        if (truthy(run_in_background)) {
+          return startBackgroundJob({
+            command,
+            cwd: projectRoot,
+            tempDir,
+            threadId: threadIdFrom(config),
+          });
+        }
+
         // Validate and clamp timeout
         const effectiveTimeout = Math.min(
           Math.max(timeout || DEFAULT_TIMEOUT_MS, MIN_TIMEOUT_MS),
           MAX_TIMEOUT_MS,
         );
 
-        const result = await runCommand(command, effectiveTimeout, projectRoot);
-
-        // Truncate if necessary (30KB limit like Claude Code)
-        return clipOutput(result, 30000);
+        // Output is clipped (start and end kept) inside runCommand.
+        return await runCommand(command, effectiveTimeout, projectRoot);
       } catch (error: any) {
         return `Error executing bash command: ${error.message}`;
       }
@@ -260,4 +254,20 @@ Temp directory (writable; put scratch files here, not in /tmp): ${tempDir}`,
   (tool as any).cleanup = () => {};
 
   return tool;
+}
+
+/**
+ * The bash tool with the two tools that manage its background jobs.
+ * Register all three together: a job started by `bash` is unreachable
+ * without `bash_output` and `bash_kill`.
+ */
+export function createBashTools(
+  projectRoot: string,
+  tempDir: string = tmpdir(),
+): DynamicStructuredTool[] {
+  return [
+    createBashTool(projectRoot, tempDir),
+    createBashOutputTool(),
+    createBashKillTool(),
+  ];
 }

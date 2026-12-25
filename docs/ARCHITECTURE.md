@@ -319,7 +319,8 @@ research/answer.
 
 The standard tool set (`createStandardTools` in `deep-agent-setup.ts`):
 
-- **Search & exploration** — `search` (ripgrep), `bash`, `web_search`
+- **Search & exploration** — `search` (ripgrep), `bash` (with `bash_output` and `bash_kill` for
+  background jobs), `web_search`
   (Tavily; requires `TAVILY_API_KEY`).
 - **Memory** — `store_entity`, `retrieve_entity`, `search_entities`,
   `list_entities`, `update_entity_status` (5 of the 8 defined in

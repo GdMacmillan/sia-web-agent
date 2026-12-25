@@ -34,7 +34,7 @@ import { createChatModel } from "./config/model-config.js";
 import { getConfig, resolveModelEndpoint } from "./config/index.js";
 import {
   createSearchTool,
-  createBashTool,
+  createBashTools,
   createWebTools,
   storeEntityTool,
   retrieveEntityTool,
@@ -88,6 +88,8 @@ export interface DeepAgentConfig<
  *
  * Available tools:
  * - search: Search the codebase
+ * - bash / bash_output / bash_kill: Run shell commands, in the background when
+ *   they are long, and read or stop the background ones
  * - web_search: Find web pages matching a query
  * - web_extract: Read the full content of URLs you already have
  * - web_crawl: Follow links from a URL and return page content
@@ -120,7 +122,10 @@ export interface DeepAgentConfig<
 export function createStandardTools(projectRoot: string): StructuredTool[] {
   return [
     createSearchTool(projectRoot),
-    createBashTool(projectRoot),
+    // `bash` plus `bash_output` and `bash_kill`, which manage its background
+    // jobs; the log files go under the same temp directory the environment
+    // block names.
+    ...createBashTools(projectRoot, getConfig().runtime.tempDir),
     // The web tools (`web_search`, `web_extract`, `web_crawl`, `web_map`) are
     // registered ONLY when a Tavily API key is configured.
     // Without one, every call they can make fails, so advertising them in

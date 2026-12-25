@@ -3,7 +3,7 @@ name: bash-usage
 description: Bash tool usage guidelines covering directory verification, path quoting, dedicated tool preferences, command parallelism, working directory management, timeouts, and starting, stopping or restarting a process that keeps running, such as a server.
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Bash Tool Usage
@@ -71,7 +71,9 @@ Each call starts a fresh shell in the same working directory, so a `cd` lasts fo
 
 - Default timeout: 120000ms (2 minutes); pass `timeout` for up to 600000ms (10 minutes)
 - On macOS and Linux a call that times out is stopped along with everything it started in the background. To keep a process running past the call, start it as described under Processes That Keep Running
-- Output exceeding 30000 characters will be truncated
+- Output exceeding 30000 characters keeps its start and its end, with a note of how much was left out of the middle. A call that times out returns the output the command had printed so far
+- For a command that may take longer than 10 minutes (an install, a test suite, a build), pass `run_in_background: true`. The call returns a job id at once. Read progress with `bash_output` (it returns what is new since your last read; `wait_seconds` waits for the job to end or print more, so you need not poll in a loop) and stop it with `bash_kill`. A long output shows its start and its end; the log file it names holds the middle, so read it with `read_file` or `grep` when you need more
+- A background job belongs to the conversation that started it, at most four run at once per conversation, each is stopped after six hours, and a job still running ends within a few seconds after the agent stops. A server that must survive the agent is not a background job: see Processes That Keep Running
 
 ## Processes That Keep Running
 
