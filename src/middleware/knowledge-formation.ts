@@ -60,6 +60,10 @@ interface ExtractedLearning {
    * reasoned out. Only an observed learning can correct a stored note.
    */
   basis?: "observed" | "reported" | "inferred";
+  /** For a reported learning: who or what said it. */
+  source?: string;
+  /** For an inferred learning: what would confirm it. */
+  confirm_by?: string;
 }
 
 interface ExtractionResult {
@@ -126,11 +130,12 @@ Output JSON only, no markdown. Follow this exact schema: { "learnings": [ { "ent
 "content": "Detailed explanation with context and specifics (names, dates, file paths, function names)",
 "context": "subject area (e.g., graph-memory, middleware, team, product)", "tags": ["tag1", "tag2"],
 "priority": "low" | "medium" | "high", "confidence": 0.0-1.0,
-"basis": "observed" | "reported" | "inferred" } ] }
+"basis": "observed" | "reported" | "inferred", "source": "who or what said it (reported only)",
+"confirm_by": "what would confirm it (inferred only)" } ] }
 
 Basis: "observed" when the agent found it with its tools in this turn (a tool result shows it, or the
 agent's answer reports it as what a tool returned), "reported" when a participant said it, "inferred"
-when the agent reasoned it out or assumed it.
+when the agent reasoned it out or assumed it. Always give a basis: one left out is stored as unconfirmed.
 
 Entity type guidance: - "learning": New knowledge from debugging, discoveries, API behaviors, or
 facts learned in conversation - "pattern": Recurring approaches, conventions, anti-patterns -
@@ -173,10 +178,14 @@ type DuplicateVerdict =
 
 /**
  * Reduce a title to the form two titles are compared in: lower case, with
- * every run of punctuation or whitespace collapsed to one space.
+ * every run of punctuation or whitespace collapsed to one space, and without
+ * the `[unconfirmed]` label at the start.
  */
 export function normalizeTitle(title: string): string {
-  return title
+  // The label the middleware puts on an unconfirmed note is not part of what
+  // the note is about; any other bracketed or leading text is.
+  const labelled = title.startsWith(`${UNCONFIRMED_LABEL} `);
+  return (labelled ? title.slice(UNCONFIRMED_LABEL.length + 1) : title)
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
@@ -534,25 +543,175 @@ async function findRelated(
   return { verdict, candidates: candidates.slice(0, CANDIDATES_PER_LEARNING) };
 }
 
+/**
+ * The highest confidence a note kept as unconfirmed is stored with. The
+ * extractor's score says how durable a learning is and decides whether it is
+ * stored at all (the bar is 0.5 to 0.85, by sensitivity); a guess is stored
+ * at no more than the lowest bar, the point of a coin flip.
+ */
+const UNCONFIRMED_CONFIDENCE_CAP = 0.5;
+/** Marks a stored note's title, so every read that shows a title shows it. */
+const UNCONFIRMED_LABEL = "[unconfirmed]";
+const UNCONFIRMED_TAG = "unconfirmed";
+/** Opens the line at the top of an unconfirmed note's content. */
+const CAUTION_PREFIX =
+  "Unconfirmed: worked out by the agent, not seen in a tool result or told by anyone. ";
+/** Longest `source` or `confirm_by` text that is kept. */
+const SOURCE_TEXT_CHARS = 200;
+
+/** A short plain string from a model field, or undefined. */
+function shortText(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const text = value.replace(/\s+/g, " ").trim();
+  return text ? text.slice(0, SOURCE_TEXT_CHARS) : undefined;
+}
+
+/**
+ * How a note is stored given where it came from. Only a learning the run saw
+ * for itself in a tool result, or that someone reported, is stored as it was
+ * extracted. Anything else (worked out, or with no basis, or claiming a tool
+ * result in a run that called none) is stored as unconfirmed.
+ */
+function describeSource(
+  learning: ExtractedLearning,
+  ranTools: boolean,
+  run: RunRef,
+) {
+  const claimed = learning.basis;
+  const basis =
+    claimed === "reported"
+      ? "reported"
+      : claimed === "observed" && ranTools
+        ? "observed"
+        : claimed === "inferred"
+          ? "inferred"
+          : "unspecified";
+  const unconfirmed = basis === "inferred" || basis === "unspecified";
+  const reportedBy =
+    basis === "reported" ? shortText(learning.source) : undefined;
+  const confirmBy = unconfirmed ? shortText(learning.confirm_by) : undefined;
+
+  const entityType =
+    unconfirmed && learning.entity_type === "decision"
+      ? "note"
+      : learning.entity_type;
+  const confidence = unconfirmed
+    ? Math.min(learning.confidence, UNCONFIRMED_CONFIDENCE_CAP)
+    : learning.confidence;
+  const caution =
+    `${CAUTION_PREFIX}` +
+    `To confirm: ${confirmBy ?? "check it directly before relying on it"}.`;
+
+  return {
+    entityType,
+    title: unconfirmed
+      ? `${UNCONFIRMED_LABEL} ${learning.title}`
+      : learning.title,
+    content: unconfirmed
+      ? `${caution}\n\n${learning.content}`
+      : learning.content,
+    tags: unconfirmed ? [UNCONFIRMED_TAG] : [],
+    metadata: {
+      formation_method: "automatic",
+      extraction_confidence: confidence,
+      basis,
+      origin: { thread_id: run.threadId, run_id: run.runId },
+      ...(entityType !== learning.entity_type
+        ? { proposed_type: learning.entity_type }
+        : {}),
+      ...(confirmBy ? { confirm_by: confirmBy } : {}),
+      ...(reportedBy ? { reported_by: reportedBy } : {}),
+    },
+  };
+}
+
+/**
+ * Confirm a note stored as unconfirmed, because a learning the run saw for
+ * itself in a tool result matches it. The title label, the caution line and
+ * the tag are dropped, the basis becomes observed, and the run that confirmed
+ * it is recorded beside the run that first stored it. Does nothing to a note
+ * that is not unconfirmed, is out of use, or is a component version.
+ *
+ * Returns true when the note was promoted.
+ */
+async function promoteNote(
+  learning: ExtractedLearning,
+  candidate: { id: string; title: string } | undefined,
+  run: RunRef,
+): Promise<boolean> {
+  // The candidate's title says whether the note is worth reading again.
+  if (!candidate?.title.startsWith(`${UNCONFIRMED_LABEL} `)) {
+    return false;
+  }
+  const noteId = candidate.id;
+  try {
+    const note = await readNote(noteId);
+    if (!note || uncorrectable(note)) {
+      return false;
+    }
+    const labelled = note.title.startsWith(`${UNCONFIRMED_LABEL} `);
+    if (!labelled && !note.tags.includes(UNCONFIRMED_TAG)) {
+      return false;
+    }
+    const content = note.content ?? "";
+    const caution = content.startsWith(CAUTION_PREFIX)
+      ? content.indexOf("\n\n")
+      : -1;
+    await updateEntityHandler(getMemoryAdapter(), {
+      entity_id: note.id,
+      ...(labelled
+        ? { title: note.title.slice(UNCONFIRMED_LABEL.length + 1) }
+        : {}),
+      ...(caution >= 0
+        ? {
+            content: content.slice(caution + 2),
+            content_mode: "replace" as const,
+          }
+        : {}),
+      tags: note.tags.filter((tag) => tag !== UNCONFIRMED_TAG),
+      tags_mode: "replace",
+      metadata: {
+        basis: "observed",
+        extraction_confidence: learning.confidence,
+        confirmed_in: { thread_id: run.threadId, run_id: run.runId },
+      },
+    });
+    logger.info(
+      { entityId: note.id, threadId: run.threadId },
+      "[KnowledgeFormation] Confirmed unconfirmed note",
+    );
+    return true;
+  } catch (error) {
+    const err = error instanceof Error ? error : new Error(String(error));
+    logger.error(
+      { err, errorMessage: err.message, entityId: noteId },
+      "[KnowledgeFormation] Confirmation error",
+    );
+    return false;
+  }
+}
+
 async function storeEntity(
   learning: ExtractedLearning,
+  ranTools: boolean,
+  run: RunRef,
 ): Promise<string | null> {
   try {
+    const stored = describeSource(learning, ranTools, run);
     const input: StoreEntityHandlerInput = {
-      entity_type: learning.entity_type,
-      title: learning.title,
-      content: learning.content,
+      entity_type: stored.entityType,
+      title: stored.title,
+      content: stored.content,
       context: learning.context,
-      tags: [...(learning.tags || []), "auto-extracted"],
+      tags: [...(learning.tags || []), ...stored.tags, "auto-extracted"],
       priority: learning.priority || "medium",
       status: "active",
       abstraction_level: "raw",
       agent_id: getConfig().runtime.agentId,
       // Auto-formation extras are stored as custom metadata on the entity.
-      metadata: {
-        formation_method: "automatic",
-        extraction_confidence: learning.confidence,
-      },
+      metadata: stored.metadata,
     };
 
     const result = await storeEntityHandler(getMemoryAdapter(), input);
@@ -1040,12 +1199,14 @@ function locateQuote(
  * was replaced and undo it by hand.
  *
  * Returns null when the note was corrected, or the reason it was not.
+ * `renamed` is set to true when the correction also gave the note a new title.
  */
 async function correctNote(
   learning: ExtractedLearning,
   noteId: string,
   edit: { oldText: string; newText: string; newTitle?: string },
   run: RunRef,
+  outcome: { renamed: boolean } = { renamed: false },
 ): Promise<CorrectionRefusal | null> {
   const replacement = edit.newText.trim();
   if (!replacement || replacement.length > REPLACEMENT_CHARS) {
@@ -1103,6 +1264,7 @@ async function correctNote(
         corrections: [...earlier, record].slice(-CORRECTION_RECORDS),
       },
     });
+    outcome.renamed = newTitle !== undefined;
     return null;
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
@@ -1386,12 +1548,13 @@ async function processLearningsAsync(
           continue;
         }
         let refusal: CorrectionRefusal | null;
+        const outcome = { renamed: false };
         if (!observed(learning)) {
           refusal = "not-observed";
         } else if (corrections >= CORRECTIONS_PER_RUN) {
           refusal = "over-limit";
         } else {
-          refusal = await correctNote(learning, note.id, verdict, run);
+          refusal = await correctNote(learning, note.id, verdict, run, outcome);
         }
         if (refusal) {
           logger.info(
@@ -1403,6 +1566,11 @@ async function processLearningsAsync(
         corrections++;
         metrics.notesCorrected++;
         correctedId ??= note.id;
+        // A correction that renamed the note is not promoted: the title the
+        // check reads is no longer the stored one.
+        if (!outcome.renamed) {
+          await promoteNote(learning, note, run);
+        }
         logger.info(
           { title, entityId: note.id, threadId: run.threadId },
           "[KnowledgeFormation] Corrected note",
@@ -1442,6 +1610,17 @@ async function processLearningsAsync(
       if (verdict.duplicate) {
         const said = judged.find((j) => j.note.id === verdict.matchedId);
         if (!said || said.verdict.verdict === "same") {
+          // Only the comparison's own word that a note says the same thing
+          // turns that guess into a fact. A match on title or score alone
+          // promotes nothing: two notes can share a title and name different
+          // causes.
+          if (observed(learning)) {
+            for (const j of judged) {
+              if (j.verdict.verdict === "same") {
+                await promoteNote(learning, j.note, run);
+              }
+            }
+          }
           metrics.duplicatesSkipped++;
           logger.info(
             {
@@ -1456,18 +1635,23 @@ async function processLearningsAsync(
         }
       }
 
-      const restated = judged.find((j) => j.verdict.verdict === "same");
-      if (restated) {
+      const restated = judged.filter((j) => j.verdict.verdict === "same");
+      if (restated.length > 0) {
+        if (observed(learning)) {
+          for (const { note } of restated) {
+            await promoteNote(learning, note, run);
+          }
+        }
         metrics.duplicatesSkipped++;
         logger.info(
-          { title, reason: "restates-note", matchedId: restated.note.id },
+          { title, reason: "restates-note", matchedId: restated[0].note.id },
           "[KnowledgeFormation] Skipped learning",
         );
         continue;
       }
 
       // Store the learning
-      const storedId = await storeEntity(learning);
+      const storedId = await storeEntity(learning, ranTools, run);
       if (storedId) {
         metrics.learningsStored++;
         logger.info(

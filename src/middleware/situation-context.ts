@@ -90,15 +90,20 @@ export function formatAgentSourceLine(
   return `Agent source: ${files} from ${staged} (${parts.join("; ")}).`;
 }
 
-/** The upstreams line, or `undefined` when the host has not listed them. */
+/**
+ * The upstreams line, each named with the address it is pinned to, or
+ * `undefined` when the host has not listed them.
+ */
 export function formatUpstreamsLine(
   upstreams: HostUpstream[] | undefined,
 ): string | undefined {
   if (upstreams === undefined) {
     return undefined;
   }
-  const names = upstreams.map((u) => u.name).filter((name) => name !== "");
-  return `Upstreams the host offers your components: ${names.length > 0 ? names.join(", ") : "none"}.`;
+  const entries = upstreams
+    .filter((u) => u.name !== "")
+    .map((u) => (u.host ? `${u.name} (${u.host})` : u.name));
+  return `Upstreams the host calls for you: ${entries.length > 0 ? entries.join(", ") : "none"}.`;
 }
 
 /** The message body, or `undefined` when nothing is known. */

@@ -357,10 +357,10 @@ the agent via the `load_skill` tool — the progressive-disclosure
 pattern keeps token usage bounded while exposing a wide capability
 surface.
 
-Current skills (19): `bash-usage`, `checklist`, `code-execution`,
+Current skills (20): `bash-usage`, `checklist`, `code-execution`,
 `codebase-navigation`, `find-replace`, `image`, `iterate-component`,
 `memory-management`, `meta-awareness`, `planning`, `prompt-engineering`,
-`rapids-research`, `research`, `solid`, `system-prompt-review`,
+`rapids-research`, `repo-work`, `research`, `solid`, `system-prompt-review`,
 `task-delegation`, `task-management`, `video`, `web-search`. Plus
 `skills/README.md` for orientation.
 
