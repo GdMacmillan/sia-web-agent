@@ -845,6 +845,9 @@ What the host has to know:
 - **Code can stand in for other tools.** `bash`, `execute_code` and `eval` can
   read and write files and reach the network, so turning off only
   `write_file` or `web_search` stops the direct way and no more.
+- **Name `bash_output` and `bash_kill` along with `bash`.** A command an
+  earlier run left in the background keeps running, and those two read and
+  stop it.
 - **Threads the run opens are runs of their own.** `start_self_task` opens a
   thread with `metadata.parent_thread_id`; a host that wants the limit to hold
   there passes the same list to that thread's runs.

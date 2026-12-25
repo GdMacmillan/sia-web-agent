@@ -46,6 +46,8 @@ type AnyTool = { name: string } & Record<string, unknown>;
 const EXPECTED_TOOLS = [
   "announce_component_version",
   "bash",
+  "bash_kill",
+  "bash_output",
   "check_item",
   "create_checklist",
   "create_component",

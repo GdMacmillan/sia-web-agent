@@ -9,7 +9,12 @@
  */
 
 export { createSearchTool } from "./search-tool.js";
-export { createBashTool } from "./bash-tool.js";
+export { createBashTool, createBashTools } from "./bash-tool.js";
+export {
+  createBashOutputTool,
+  createBashKillTool,
+  killAllBackgroundJobs,
+} from "./bash-jobs.js";
 export {
   createWebSearchTool,
   createWebExtractTool,

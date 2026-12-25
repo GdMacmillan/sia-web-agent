@@ -198,15 +198,13 @@ describe("Bash Tool (one-shot execution)", () => {
         command:
           "for i in $(seq 1 2000); do echo 'This is a line of text repeated many times to create large output'; done",
       });
-      expect(result.length).toBeLessThanOrEqual(30050);
-      if (result.length > 30000) {
-        expect(result).toContain("...[truncated]...");
-      }
+      expect(result.length).toBeLessThanOrEqual(30000);
+      expect(result).toContain("characters truncated from the middle");
     }, 10000);
 
     it("should not truncate normal-sized output", async () => {
       const result = await bashTool.func({ command: "echo 'short output'" });
-      expect(result).not.toContain("...[truncated]...");
+      expect(result).not.toContain("truncated from the middle");
       expect(result).toContain("short output");
     });
   });
