@@ -202,12 +202,25 @@ function coerceOutcome(value: unknown): "candidate" | "failed" {
   return String(value ?? "").trim().toLowerCase() === "failed" ? "failed" : "candidate";
 }
 
-function coerceCreateKind(value: unknown): "tools" | "skill" | null {
+function coerceCreateKind(value: unknown): "tools" | "skill" | "facet" | null {
   const lowered = String(value ?? "").trim().toLowerCase();
   if (lowered === "" || lowered === "tools" || lowered === "tool") {
     return "tools";
   }
-  return lowered === "skill" ? "skill" : null;
+  if (lowered === "skill" || lowered === "facet") {
+    return lowered;
+  }
+  return null;
+}
+
+/** What the built-in contract of a facet checks, in one line. */
+export const FACET_CONTRACT_SUMMARY =
+  "built in: index.html at the top, at most 64 files and 2 MiB, only html, js, mjs, css, json and svg text files " +
+  "under plain relative paths, no inline script, no on... attribute, no javascript: address, and nothing loaded from outside the page";
+
+/** The built-in contract line for a content kind. */
+function contractSummaryFor(kind: ContentKind): string {
+  return kind === "facet" ? FACET_CONTRACT_SUMMARY : CONTENT_CONTRACT_SUMMARY;
 }
 
 /** What the built-in contract of a skill or prompt checks, in one line. */
@@ -543,7 +556,9 @@ export function createComponentTools(
       ...(staged?.versions ?? []).filter((v) => seed === null || v !== SEED_CONTENT_VERSION),
     ];
     const lines = [
-      `Component "${name}" (the ${base} ${kind})`,
+      kind === "facet"
+        ? `Component "${name}" (a facet: a page its owner opens, private to them)`
+        : `Component "${name}" (the ${base} ${kind})`,
       served === null
         ? "  served now: nothing (no activated version and no copy in the source tree)"
         : served.origin === "seed"
@@ -557,7 +572,7 @@ export function createComponentTools(
           ]
         : []),
       ...(staged !== null ? [`  host versions: ${path.join(staged.root, name)}`] : []),
-      `  contract: ${CONTENT_CONTRACT_SUMMARY}`,
+      `  contract: ${contractSummaryFor(kind)}`,
     ];
     if (served?.origin === "version" && seed !== null) {
       const baseline = readSeedBaseline(served.dir);
@@ -603,7 +618,7 @@ export function createComponentTools(
         kind === "prompt" ? `: ${[...bases].sort().map((b) => contentComponentName(kind, b)).join(", ")}` : "";
       lines.push(`${kind}s: ${bases.size} (${withHost} with host versions), named ${kind}-<name>${names}`);
     }
-    lines.push('describe_component({ name }) describes one, e.g. "skill-planning" or "prompt-manager".');
+    lines.push('describe_component({ name }) describes one, e.g. "skill-planning", "prompt-manager" or a facet such as "facet-dependabot-triage".');
     return lines.join("\n");
   };
 
@@ -652,7 +667,7 @@ export function createComponentTools(
       "Describe one of your components as the loader sees it: which root " +
       "wins, the current version, the versions present, the manifest " +
       "(intent, kind, lineage) and the entry/contract paths. Your skills " +
-      "(skill-<name>) and prompts (prompt-<role>) are components too. " +
+      "(skill-<name>), prompts (prompt-<role>) and facets (facet-<name>) are components too. " +
       "Without a name, lists them all. Read-only. Use it before iterating a component.",
     schema: z.object({
       name: z
@@ -716,8 +731,15 @@ export function createComponentTools(
       "version (use prepare_component_version) or a tool name you already " +
       "have. A removed component whose versions are still staged may be " +
       "created again, as a new lineage root above them. With kind \"skill\" " +
-      "it creates a new skill (skill-<name>, a stub SKILL.md) instead. Returns " +
-      "the paths to edit next.",
+      "it creates a new skill (skill-<name>, a stub SKILL.md) instead. With " +
+      "kind \"facet\" it creates a facet (facet-<name>): a web page your " +
+      "owner opens, made of text files (index.html, app.js, style.css, " +
+      "sample-record.json; at most 64 files and 2 MiB; html, js, mjs, css, " +
+      "json, svg; no inline script or outside address). " +
+      "Private to its owner, hosted by the platform, never loaded into you; " +
+      "it shows the record you publish with publish_facet_state and can " +
+      "only propose answers, which your owner sends. Returns the paths to " +
+      "edit next.",
     schema: z.object({
       name: z
         .string()
@@ -741,7 +763,7 @@ export function createComponentTools(
       kind: z
         .string()
         .optional()
-        .describe('"tools" (default) or "skill" (name it skill-<name>).'),
+        .describe('"tools" (default), "skill" (name it skill-<name>) or "facet" (name it facet-<name>).'),
     }),
     func: async (
       {
@@ -771,7 +793,7 @@ export function createComponentTools(
       }
       const createKind = coerceCreateKind(kind);
       if (createKind === null) {
-        return `Cannot create a component: kind must be "tools" or "skill" (got ${JSON.stringify(kind)}).`;
+        return `Cannot create a component: kind must be "tools", "skill" or "facet" (got ${JSON.stringify(kind)}).`;
       }
       const reservedToolNames = new Set<string>([
         ...MIDDLEWARE_TOOL_NAMES,
@@ -803,6 +825,18 @@ export function createComponentTools(
         need: need.trim(),
         threadId: threadIdFrom(config),
       });
+      if (p.kind === "facet") {
+        return [
+          `Created ${p.name}@${p.version} under ${p.root} (a new facet: no parent, nothing hosted yet).`,
+          `  version directory: ${p.versionDir}`,
+          `  manifest: ${p.manifestPath} (kind facet, intent, lineage.need; no lineage.parent)`,
+          `  page: ${p.entryPath} (the page the owner opens), with ${(p.files ?? []).filter((f) => f !== "index.html").join(", ")} beside it`,
+          `  contract: ${FACET_CONTRACT_SUMMARY}`,
+          `  ${lineage}`,
+          `A facet is private to its owner and shows the record you publish with publish_facet_state; it only proposes answers, which the owner sends. It is hosted only after a person accepts ${p.version}; do not create \`current\`.`,
+          `Next: edit the files in ${p.versionDir} (add files and folders as the page needs, text types only), then run_component_contract({ name: "${p.name}", version: "${p.version}" }).`,
+        ].join("\n");
+      }
       if (p.kind === "skill") {
         return [
           `Created ${p.name}@${p.version} under ${p.root} (a new skill: no parent, nothing served yet).`,
@@ -844,7 +878,8 @@ export function createComponentTools(
       ".versions/<next>/ from the current version, and writes its manifest " +
       "(version, lineage.parent, lineage.need). Never touches `current`. " +
       "For a skill or prompt the current version may be the copy in the " +
-      "source tree; it is copied, never edited. Returns the paths to edit next.",
+      "source tree; it is copied, never edited. A facet is copied with every " +
+      "file and folder in it. Returns the paths to edit next.",
     schema: z.object({
       name: z.string().describe("The component name."),
       need: z
@@ -911,10 +946,12 @@ export function createComponentTools(
           `Prepared ${p.name}@${p.nextVersion} from ${from} under ${p.root}.`,
           `  version directory: ${p.versionDir}`,
           `  manifest: ${p.manifestPath} (version, lineage.parent and lineage.need are set)`,
-          `  ${p.kind}: ${p.entryPath}${p.kind === "skill" ? " (its supporting files sit beside it)" : ""}`,
-          `  contract: ${CONTENT_CONTRACT_SUMMARY}`,
+          `  ${p.kind}: ${p.entryPath}${p.kind === "skill" || p.kind === "facet" ? " (its other files sit beside it)" : ""}`,
+          `  contract: ${contractSummaryFor(p.kind)}`,
           `  ${lineage}`,
-          `Edit this version only, never the source tree's copy. It governs only after your keeper accepts it and you restart; your keeper sees its diff against ${p.name}@${p.previousVersion}.`,
+          p.kind === "facet"
+            ? `Edit this version only: add, change or remove files and folders in ${p.versionDir} (text types only). The page your owner opens changes only after a person accepts it; they see its diff against ${p.name}@${p.previousVersion}.`
+            : `Edit this version only, never the source tree's copy. It governs only after your keeper accepts it and you restart; your keeper sees its diff against ${p.name}@${p.previousVersion}.`,
           `Next: edit ${p.entryPath}, then run_component_contract({ name: "${p.name}", version: "${p.nextVersion}" }).`,
         ].join("\n");
       }
@@ -966,7 +1003,7 @@ export function createComponentTools(
       const label = `${name}@${result.version ?? target ?? "current"}`;
       const headline = result.ok
         ? isContent
-          ? `contract passed for ${label} in ${result.durationMs} ms (built-in content contract)`
+          ? `contract passed for ${label} in ${result.durationMs} ms (built-in ${parseContentComponentName(name)?.kind === "facet" ? "facet" : "content"} contract)`
           : `contract passed for ${label} in ${result.durationMs} ms (SDK ${result.sdkVersion})`
         : `contract FAILED for ${label}: ${result.error ?? "unknown error"}`;
       const detail = recordContractRun(contractRuns, threadIdFrom(config) ?? "", label, result);

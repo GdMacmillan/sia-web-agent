@@ -187,6 +187,13 @@ reader tells a failure; an answer that itself begins with `Error:` is
 prefixed `Answer: `. A cost the provider reported is sent through
 `deps.usage` (§5) once per call, also when the answer turned out unusable.
 
+`components/publish-facet-state` is a third `tools` seed, with one tool,
+`publish_facet_state`: the agent hands the platform the record its facet
+page draws (a title, a summary and up to 20 decisions, each with two or
+three answers). The platform keeps the latest record for the owner's page,
+and the record is data the page reads, never code. Its gate, twin and
+contract follow `image-generation`, and it reports no cost. See §11.
+
 **How a seed version reaches an agent that already has the seed.** A new
 seed version is a new `.versions/<version>/` directory beside the old ones
 and a `current` that names it; old versions are never deleted. Then
@@ -510,6 +517,8 @@ also when the answer was unusable (the video never reached the model, or
 the provider's error came back inside the answer), because that spend is
 real.
 
+The `publish-facet-state` seed reports nothing: it makes no paid call.
+
 `entry.ts` is:
 
 ```ts
@@ -668,6 +677,9 @@ $SIA_COMPONENTS_DIR/
       0.1.0/                # copied from the seed
       0.1.1/                # the candidate: entry.ts, contract.ts, component.json
 ```
+
+A facet is laid out the same way, but a version holds several files and
+folders instead of an entry and a contract (§11).
 
 **`current` is never written by the agent.** Activating a version is the
 host's deliberate, separate step, after which the agent restarts. The
@@ -1092,10 +1104,12 @@ activates it, which it does on the keeper's word, and the agent restarts.
 | -------- | --------------- | ----------- | --------------------------- |
 | `skill`  | `skill-<dir>`   | `SKILL.md`  | `skills/<dir>/` (whole dir) |
 | `prompt` | `prompt-<role>` | `prompt.md` | `prompts/<role>.md`         |
+| `facet`  | `facet-<name>`  | `index.html` | none (a facet has no seed)  |
 
 A prompt's `<role>` is one the agent loads (`manager`, `planner`,
 `researcher`, `answer`, `no-web-search`, `shared`); prompts are iterated,
-never created. A skill's `<dir>` follows the component name rule.
+never created. A skill's `<dir>` follows the component name rule. A facet
+is a third content kind with its own contract, described in §11.
 
 There is no copy of the seed under a component root. The source tree's
 files are the seed, read at the synthetic version `1.0.0`, with a
@@ -1178,3 +1192,83 @@ Nothing in the agent refuses a direct edit; it is made visible instead.
 The prompts tell the agent the sanctioned path and that a direct edit is
 reported to its keeper. Closing the remaining gaps is the host's job, by
 making those files unwritable to the agent.
+
+---
+
+## 11. Facets
+
+A facet is a small web page that belongs to one person: a view of what
+their agent is working on, with a button for each answer their agent is
+waiting on. The agent builds it and changes it the way it changes a skill,
+by preparing a version, and the platform hosts it at an address of its own,
+visible only to the agent's owner.
+
+A facet is a content kind, so it is never imported or run by the agent: the
+code-component loader and the skill server both pass it over. What a facet
+shows comes from the record its agent publishes with `publish_facet_state`
+(the `publish-facet-state` seed, §2). The page receives that record as data
+and draws it. The page can only propose an answer; the owner's click sends
+it, and the platform decides what happens next. Nothing in a facet reaches
+the agent, the network or another person's page.
+
+### Names, files and limits
+
+| Kind    | Component name | Entry        | Seed |
+| ------- | -------------- | ------------ | ---- |
+| `facet` | `facet-<name>` | `index.html` | none |
+
+The name is `facet-` followed by 1 to 40 lower-case letters, digits or
+hyphens. The prefix is reserved: no other kind may use it. A facet version
+lives where every other version does, `<root>/<name>/.versions/<v>/`, with
+its `component.json`. Every other regular file in the version is a file of
+the page. `component.json` is the only file the agent's own tooling puts
+there besides the page's files; a facet version never carries a
+`.seed-digest`.
+
+- `index.html` is at the top of the version.
+- 1 to 64 files, at most 2,097,152 bytes in all.
+- Each path is relative and uses `/`. Each folder or file name matches
+  `^[A-Za-z0-9_-][A-Za-z0-9._-]*$`, so there are no hidden files or
+  folders and no `..`. At most 8 segments and 200 characters.
+- Each file ends in a lower-case `html`, `js`, `mjs`, `css`, `json` or
+  `svg`, holds valid UTF-8 text and has no NUL byte. A link is refused.
+
+The authoring tools write a facet with several files and folders in one
+version, and preparing the next version copies every file and folder of
+the current one.
+
+### The built-in contract
+
+As for a skill or a prompt, the check is local and deterministic and the
+agent does not write it (`src/components/facet-contract.ts`, run by
+`run_component_contract`, reported as `(built-in facet contract)`). Each
+refusal is one plain sentence naming the file. Beyond the file rules above,
+the markup rules keep the page from reaching anything but its own files:
+
+- no inline script: a `script` element must have a `src` and no content;
+- no `on...` attribute in an html or svg file;
+- no `javascript:` address;
+- no `http:`, `https:` or `//` address in a `src`, `href` or `xlink:href`,
+  or in a CSS `url()`.
+
+The check reads the markup as text. It holds what the agent writes to the
+rules above; it is not the only thing between a page and its owner's data.
+
+### The scaffold
+
+`create_component` with kind `facet` writes `index.html`, `app.js`,
+`style.css` and `sample-record.json`, and the whole scaffold passes the
+contract as written. The script ignores any message whose sender is not
+the page that hosts it, draws the record with `textContent` only, shows one
+button per answer for each decision not yet acted on, and posts
+`{ "type": "answer", "decisionId", "answerId" }` to its host when one is
+pressed. With no record it says its agent has published nothing yet.
+`sample-record.json` is a realistic record with two decisions, for the agent
+to see what a record looks like and for the owner to preview the page.
+
+### Activation
+
+A facet version is announced and accepted like any other: the keeper's word
+activates it. Because a facet is not loaded into the agent, accepting one
+never restarts it. The diff announced with the candidate covers every text
+file of the version.

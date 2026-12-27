@@ -60,9 +60,11 @@ import {
   TOOL_NAME_PATTERN,
   defaultToolName,
   newComponentManifest,
+  newFacetManifest,
   newSkillManifest,
   stubContractSource,
   stubEntrySource,
+  stubFacetFiles,
   stubSkillSource,
 } from "./scaffold.js";
 
@@ -484,7 +486,9 @@ function planContentVersion(input: {
       reason:
         kind === "skill"
           ? `unknown skill "${base}" (no skills/${base}/SKILL.md and no activated version); a new skill is create_component with kind "skill"`
-          : `unknown prompt "${base}"`,
+          : kind === "facet"
+            ? `unknown facet "${base}" (no activated version); a new facet is create_component with kind "facet"`
+            : `unknown prompt "${base}"`,
     };
   }
   const componentDir = path.join(authoringRoot, name);
@@ -522,11 +526,15 @@ function planContentVersion(input: {
       writeFileSync(target, readFileSync(file.abs));
     }
     // Remember which seed this lineage started from, so a later change to
-    // the source tree's copy can be reported (see `readSeedBaseline`).
+    // the source tree's copy can be reported (see `readSeedBaseline`). A
+    // facet has no seed, and every file in its folder is served, so it
+    // gets no such file.
     const baseline =
-      parent.origin === "seed"
-        ? contentDigest(parent)
-        : readSeedBaseline(parent.dir);
+      kind === "facet"
+        ? null
+        : parent.origin === "seed"
+          ? contentDigest(parent)
+          : readSeedBaseline(parent.dir);
     if (baseline !== null) {
       writeFileSync(path.join(versionDir, SEED_BASELINE_FILE), `${baseline}\n`);
     }
@@ -744,17 +752,18 @@ export interface PlanNewComponentInput {
   reservedToolNames?: Iterable<string>;
   /**
    * What to create: a component contributing one tool (default), or a new
-   * skill (`skill-<name>`, its `SKILL.md` the version). Prompts are never
+   * skill (`skill-<name>`, its `SKILL.md` the version), or a new facet
+   * (`facet-<name>`, a small page of several text files). Prompts are never
    * created — the agent loads a fixed set; each is changed by a version.
    */
-  kind?: "tools" | "skill";
+  kind?: "tools" | "skill" | "facet";
   /** Skills only: where `skills/` lives (default: the source tree). */
   contentSeedRoot?: string;
 }
 
 export interface PlannedNewComponent {
   name: string;
-  kind: "tools" | "skill";
+  kind: "tools" | "skill" | "facet";
   /** The root the component was written under. */
   root: string;
   version: string;
@@ -774,6 +783,8 @@ export interface PlannedNewComponent {
    * with what is already staged.
    */
   previousVersions: string[];
+  /** A facet only: every file written into the version folder, relative to it, sorted. */
+  files?: string[];
 }
 
 export type PlanNewComponentResult =
@@ -815,10 +826,10 @@ export function planNewComponent(input: PlanNewComponentInput): PlanNewComponent
     return { ok: false, reason: `invalid component name "${String(name)}"` };
   }
   const kind = input.kind ?? "tools";
-  if (kind !== "tools" && kind !== "skill") {
+  if (kind !== "tools" && kind !== "skill" && kind !== "facet") {
     return {
       ok: false,
-      reason: `cannot create a component of kind "${String(kind)}" (tools or skill)`,
+      reason: `cannot create a component of kind "${String(kind)}" (tools, skill or facet)`,
     };
   }
   if (name.startsWith(CONTENT_NAME_PREFIXES.prompt)) {
@@ -829,6 +840,19 @@ export function planNewComponent(input: PlanNewComponentInput): PlanNewComponent
     };
   }
   const content = parseContentComponentName(name);
+  if (kind === "facet") {
+    if (content === null || content.kind !== "facet") {
+      return {
+        ok: false,
+        reason: `a new facet is named "${CONTENT_NAME_PREFIXES.facet}<name>" with 1 to 40 lower-case letters, digits or hyphens after the prefix`,
+      };
+    }
+  } else if (name.startsWith(CONTENT_NAME_PREFIXES.facet)) {
+    return {
+      ok: false,
+      reason: `names starting with "${CONTENT_NAME_PREFIXES.facet}" are facets; create one with kind "facet", or choose another name`,
+    };
+  }
   if (kind === "skill") {
     if (content === null || content.kind !== "skill") {
       return {
@@ -850,14 +874,17 @@ export function planNewComponent(input: PlanNewComponentInput): PlanNewComponent
           `a new version of it is prepare_component_version on "${name}".`,
       };
     }
-  } else if (content !== null || name.startsWith(CONTENT_NAME_PREFIXES.skill)) {
+  } else if (
+    kind === "tools" &&
+    (content !== null || name.startsWith(CONTENT_NAME_PREFIXES.skill))
+  ) {
     return {
       ok: false,
       reason: `names starting with "${CONTENT_NAME_PREFIXES.skill}" are skills; create one with kind "skill", or choose another name for a tool component`,
     };
   }
   const toolName =
-    kind === "skill"
+    kind !== "tools"
       ? ""
       : typeof input.toolName === "string" && input.toolName.trim() !== ""
         ? input.toolName.trim()
@@ -946,10 +973,14 @@ export function planNewComponent(input: PlanNewComponentInput): PlanNewComponent
   const manifestPath = path.join(versionDir, MANIFEST_FILE);
   const entryPath = path.join(
     versionDir,
-    kind === "skill" ? CONTENT_ENTRY_FILES.skill : "entry.ts",
+    kind === "skill"
+      ? CONTENT_ENTRY_FILES.skill
+      : kind === "facet"
+        ? CONTENT_ENTRY_FILES.facet
+        : "entry.ts",
   );
   const contractPath =
-    kind === "skill"
+    kind !== "tools"
       ? CONTENT_CONTRACT_LABEL
       : path.join(versionDir, "contract.ts");
 
@@ -960,7 +991,21 @@ export function planNewComponent(input: PlanNewComponentInput): PlanNewComponent
     if (!isSafePath(componentDir, authoringRoot)) {
       return { ok: false, reason: "component directory resolves outside the authoring root" };
     }
-    if (kind === "skill") {
+    if (kind === "facet") {
+      const manifest = newFacetManifest({
+        name,
+        intent,
+        need,
+        producedBy,
+        version,
+      });
+      writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+      for (const [rel, text] of Object.entries(stubFacetFiles(name))) {
+        const target = path.join(versionDir, rel);
+        mkdirSync(path.dirname(target), { recursive: true });
+        writeFileSync(target, text);
+      }
+    } else if (kind === "skill") {
       const manifest = newSkillManifest({
         name,
         intent,
@@ -1013,6 +1058,9 @@ export function planNewComponent(input: PlanNewComponentInput): PlanNewComponent
       entryPath,
       contractPath,
       previousVersions,
+      ...(kind === "facet"
+        ? { files: Object.keys(stubFacetFiles(name)).sort() }
+        : {}),
     },
   };
 }

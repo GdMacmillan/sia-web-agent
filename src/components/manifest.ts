@@ -23,19 +23,22 @@ export const COMPONENT_KINDS = [
   "service",
   "skill",
   "prompt",
+  "facet",
 ] as const;
 export type ComponentKind = (typeof COMPONENT_KINDS)[number];
 
 /**
- * Kinds whose version is text the agent reads (a skill's `SKILL.md` and its
- * supporting files, or one prompt file), not code the loader imports. A
- * content version has no entry module and no contract file of its own: its
- * contract is built in. See `docs/COMPONENTS.md` §Skills and prompts.
+ * Kinds whose version is files the loader never imports: text the agent
+ * reads (a skill's `SKILL.md` and its supporting files, or one prompt
+ * file), or the files of a page its owner opens (a facet). A content
+ * version has no entry module and no contract file of its own: its
+ * contract is built in. See `docs/COMPONENTS.md` §Skills and prompts and
+ * §Facets.
  */
-export const CONTENT_KINDS = ["skill", "prompt"] as const;
+export const CONTENT_KINDS = ["skill", "prompt", "facet"] as const;
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 
-/** Whether `kind` is a content kind (`skill` or `prompt`). */
+/** Whether `kind` is a content kind (`skill`, `prompt` or `facet`). */
 export function isContentKind(kind: unknown): kind is ContentKind {
   return (
     typeof kind === "string" && (CONTENT_KINDS as readonly string[]).includes(kind)
@@ -46,13 +49,21 @@ export function isContentKind(kind: unknown): kind is ContentKind {
 export const CONTENT_ENTRY_FILES: Readonly<Record<ContentKind, string>> = {
   skill: "SKILL.md",
   prompt: "prompt.md",
+  facet: "index.html",
 };
 
 /** The name prefix every content component carries, by kind. */
 export const CONTENT_NAME_PREFIXES: Readonly<Record<ContentKind, string>> = {
   skill: "skill-",
   prompt: "prompt-",
+  facet: "facet-",
 };
+
+/**
+ * What a facet's name must match: the prefix, then 1 to 40 lower-case
+ * letters, digits and hyphens.
+ */
+export const FACET_NAME_PATTERN = /^facet-[a-z0-9-]{1,40}$/;
 
 /**
  * The prompt files a `prompt-<role>` component may stand in for. Only these
@@ -169,6 +180,9 @@ function checkContentManifest(
   const prefix = CONTENT_NAME_PREFIXES[kind];
   if (!manifest.name.startsWith(prefix) || manifest.name.length === prefix.length) {
     return `a component of kind "${kind}" must be named "${prefix}<name>" (got "${manifest.name}")`;
+  }
+  if (kind === "facet" && !FACET_NAME_PATTERN.test(manifest.name)) {
+    return `a facet is named "facet-<name>" with 1 to 40 lower-case letters, digits or hyphens after the prefix (got "${manifest.name}")`;
   }
   if (kind === "prompt" && !isPromptRole(manifest.name.slice(prefix.length))) {
     return `"${manifest.name}" names no prompt the agent loads; known: ${PROMPT_ROLES.map((r) => `${prefix}${r}`).join(", ")}`;

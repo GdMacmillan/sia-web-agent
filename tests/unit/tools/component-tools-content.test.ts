@@ -299,7 +299,7 @@ describe("component tools — skills and prompts", () => {
           { name: "x", kind: "widget", intent: "i", need: "n" },
           config,
         ),
-      ).toContain('kind must be "tools" or "skill"');
+      ).toContain('kind must be "tools", "skill" or "facet"');
       expect(
         await byName(tools(), "create_component").invoke(
           { name: "prompt-answer", kind: "skill", intent: "i", need: "n" },

@@ -33,6 +33,7 @@ import {
   CONTENT_ENTRY_FILES,
   CONTENT_KINDS,
   CONTENT_NAME_PREFIXES,
+  FACET_NAME_PATTERN,
   PROMPT_ROLES,
   isPromptRole,
   type ComponentManifest,
@@ -55,8 +56,8 @@ export function contentComponentName(kind: ContentKind, base: string): string {
 
 /**
  * The kind and base of a content component name, or null when `name` is
- * not one: `skill-<dir>` with a valid directory name, or `prompt-<role>`
- * for a role the agent loads.
+ * not one: `skill-<dir>` with a valid directory name, `prompt-<role>`
+ * for a role the agent loads, or `facet-<name>` within the facet name rule.
  */
 export function parseContentComponentName(
   name: unknown,
@@ -72,6 +73,9 @@ export function parseContentComponentName(
     const base = name.slice(prefix.length);
     if (kind === "prompt") {
       return isPromptRole(base) ? { kind, base } : null;
+    }
+    if (kind === "facet") {
+      return FACET_NAME_PATTERN.test(name) ? { kind, base } : null;
     }
     return COMPONENT_NAME_PATTERN.test(base) ? { kind, base } : null;
   }
@@ -89,6 +93,10 @@ export function seedContentPath(
   base: string,
   seedRoot: string = contentSeedRoot(),
 ): string {
+  if (kind === "facet") {
+    // The source tree ships no facet; the path is where one would be.
+    return path.join(seedRoot, "facets", base);
+  }
   return kind === "skill"
     ? path.join(seedRoot, "skills", base)
     : path.join(seedRoot, "prompts", `${base}.md`);
@@ -116,6 +124,9 @@ export function hasSeedContent(
   base: string,
   seedRoot: string = contentSeedRoot(),
 ): boolean {
+  if (kind === "facet") {
+    return false;
+  }
   if (kind === "prompt") {
     return isPromptRole(base) && isFile(seedContentPath(kind, base, seedRoot));
   }
@@ -135,6 +146,9 @@ export function listSeedContent(
   kind: ContentKind,
   seedRoot: string = contentSeedRoot(),
 ): string[] {
+  if (kind === "facet") {
+    return [];
+  }
   if (kind === "prompt") {
     return PROMPT_ROLES.filter((role) =>
       hasSeedContent("prompt", role, seedRoot),
@@ -164,10 +178,15 @@ export interface ContentFile {
 
 /**
  * Every file under `dir`, relative paths sorted, links reported rather
- * than followed. Hidden entries are never part of a content version, and
- * the manifest is excluded at the top level.
+ * than followed. Hidden entries are never part of a content version unless
+ * `includeHidden` is set (a facet, whose every file is uploaded, so a hidden
+ * one must be seen to be refused), and the manifest is excluded at the top
+ * level.
  */
-export function walkContentDir(dir: string): ContentFile[] {
+export function walkContentDir(
+  dir: string,
+  includeHidden = false,
+): ContentFile[] {
   const files: ContentFile[] = [];
   const walk = (current: string, prefix: string): void => {
     let entries: string[];
@@ -177,7 +196,7 @@ export function walkContentDir(dir: string): ContentFile[] {
       return;
     }
     for (const entry of entries) {
-      if (entry.startsWith(".")) {
+      if (!includeHidden && entry.startsWith(".")) {
         continue;
       }
       if (prefix === "" && entry === MANIFEST_FILE) {
@@ -276,7 +295,7 @@ export function versionContentSource(
     origin: "version",
     dir: versionDir,
     file: path.join(versionDir, CONTENT_ENTRY_FILES[kind]),
-    files: walkContentDir(versionDir),
+    files: walkContentDir(versionDir, kind === "facet"),
   };
 }
 
@@ -333,10 +352,7 @@ export function seedContentManifest(
     name: contentComponentName(kind, base),
     version: SEED_CONTENT_VERSION,
     kind,
-    intent:
-      kind === "skill"
-        ? `The ${base} skill as shipped with the source tree.`
-        : `The ${base} prompt as shipped with the source tree.`,
+    intent: `The ${base} ${kind} as shipped with the source tree.`,
     sdk: CONTENT_SDK_RANGE,
     entry: CONTENT_ENTRY_FILES[kind],
     contract: "contract.ts",
