@@ -22,7 +22,7 @@ live version, without loading it into the agent; nothing you do here changes wha
 | Tool                         | Purpose                                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------------------------- |
 | `describe_component`         | Which root wins, the current version, the versions present, the manifest, the paths         |
-| `create_component`           | Lay out `.versions/<version>/` of a component with no live version anywhere: a manifest with no parent, an entry with one stub tool that echoes its input, and a contract that invokes it. `<version>` is `0.1.0` for a genuinely new name, or the next minor above whatever is already staged when the host removed an earlier lineage for it |
+| `create_component`           | Lay out `.versions/<version>/` of a component with no live version: a manifest with no parent, an entry with one stub tool that echoes its input, and a contract that invokes it. `<version>` is `0.1.0` for a new name, or the next minor above what is staged when the host removed an earlier lineage |
 | `prepare_component_version`  | Lay out `.versions/<next>/` under the host-managed root with the manifest already rewritten |
 | `run_component_contract`     | Run a version's contract in this process, apart from the live agent; pass/fail with the error text |
 | `announce_component_version` | Tell the host about the candidate (and, when enabled, post one announcement linking this thread to the room the need was raised in; a need raised in a direct conversation stays there) |
@@ -35,14 +35,13 @@ Lineage is recorded for you. `prepare_component_version` stores a `component_ver
 the entity for `<name>@<previous>`, creating that one from its manifest if nobody has yet.
 `create_component` stores the same entity for `<name>@<version>` with no parent and no `SUPERSEDES`
 edge — a first version is always the root of its lineage, whatever its number. `announce_component_version` marks the entity
-announced, or settles it as `failed`. The host's verdict —
-`converged`, `reverted`, `rejected`, or later `removed` — is written by the process that comes back after the restart, not
+announced, or settles it as `failed`. The host's verdict,
+`converged`, `reverted`, `rejected`, or later `removed`, is written by the process that comes back after the restart, not
 by you. A version can also end up `abandoned`: that is not a verdict from anyone, just this side
 noticing the story ended without one (the candidate was never announced — a restart caught it
 mid-iteration — or a later candidate replaced it in the host's slot before it was decided). `removed`
-is different from the rest: it lands on a version that already settled `converged` — the host took a
-version that was live and removed it from the machine, later, and it carries no judgment on the
-change itself, the same as `abandoned`. Each
+is different: it lands on a version that already settled `converged`, when the host later took it
+off the machine, and like `abandoned` it carries no judgment on the change. Each
 tool's result carries a `lineage:` line saying what it recorded; read it, and continue either way —
 memory being unreachable never stops an iteration.
 
@@ -203,3 +202,7 @@ with no name lists them. The loop is the same one, with three differences.
   `announce_component_version` sends that diff with the announcement. Keep the change small and
   focused on the need, and say in `summary` why each part of it is there. The new version governs
   only after your keeper accepts it and you restart.
+
+## A Facet
+
+A Facet (kind `facet`) is a page for its owner alone. Read `facet.md` here before writing one.
