@@ -46,6 +46,10 @@ import {
   checkContent,
 } from "./content-contract.js";
 import {
+  FACET_CONTRACT_LABEL,
+  FACET_CONTRACT_REVISION,
+} from "./facet-contract.js";
+import {
   defaultImportModule,
   isMiddlewareLike,
   isToolLike,
@@ -307,11 +311,16 @@ function describeContent(source: ContentSource): LoadedFile {
 }
 
 /** The built-in contract, identified like a file so run history can compare it. */
-function describeContentContract(): LoadedFile {
+function describeContentContract(kind: ContentKind): LoadedFile {
+  const facet = kind === "facet";
   return {
-    file: CONTENT_CONTRACT_LABEL,
+    file: facet ? FACET_CONTRACT_LABEL : CONTENT_CONTRACT_LABEL,
     sha256: createHash("sha256")
-      .update(`content-contract:${CONTENT_CONTRACT_REVISION}`)
+      .update(
+        facet
+          ? `facet-contract:${FACET_CONTRACT_REVISION}`
+          : `content-contract:${CONTENT_CONTRACT_REVISION}`,
+      )
       .digest("hex")
       .slice(0, 12),
   };
@@ -377,7 +386,7 @@ function runContentContract(
   const { source } = target;
   const loaded = {
     entry: describeContent(source),
-    contract: describeContentContract(),
+    contract: describeContentContract(kind),
   };
   const problems = checkContent(source, {
     ...(kind === "prompt"

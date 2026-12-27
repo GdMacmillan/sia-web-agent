@@ -287,6 +287,38 @@ export function buildAnnouncementText(input: {
   return `${text}\n\n[Open the thread](${link})`;
 }
 
+
+/**
+ * The host's own words for a refusal, from the reply body: its `message`,
+ * else its `error`, else the plain text, cut short. Empty when there is
+ * nothing readable. Never throws.
+ */
+async function refusalReason(res: Response): Promise<string> {
+  try {
+    const raw = (await res.text()).trim();
+    if (raw === "") return "";
+    let text = raw;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed !== null && typeof parsed === "object") {
+        const body = parsed as { message?: unknown; error?: unknown };
+        text =
+          typeof body.message === "string" && body.message.trim() !== ""
+            ? body.message
+            : typeof body.error === "string"
+              ? body.error
+              : "";
+      }
+    } catch (_error) {
+      // Not JSON: the plain text is the reason.
+    }
+    const flat = text.replace(/\s+/g, " ").trim();
+    return flat.length > 300 ? `${flat.slice(0, 299)}...` : flat;
+  } catch (_error) {
+    return "";
+  }
+}
+
 /** Create the five component tools. Every option is injectable for tests. */
 export function createComponentTools(
   opts: ComponentToolsOptions = {},
@@ -1233,7 +1265,10 @@ export function createComponentTools(
             // it gets on this host.
             await finishCandidate();
           } else {
-            report.push(`candidate event: rejected by the host (${res.status}).`);
+            const reason = await refusalReason(res);
+            report.push(
+              `candidate event: rejected by the host (${res.status})${reason ? `: ${reason}` : ""}.`,
+            );
           }
         } catch (error: unknown) {
           report.push(`candidate event: failed (${errorMessage(error)}).`);

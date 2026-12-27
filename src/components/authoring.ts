@@ -55,6 +55,7 @@ import {
   type ContentSource,
 } from "./content.js";
 import { CONTENT_CONTRACT_LABEL } from "./content-contract.js";
+import { FACET_CONTRACT_LABEL } from "./facet-contract.js";
 import {
   NEW_COMPONENT_VERSION,
   TOOL_NAME_PATTERN,
@@ -570,7 +571,8 @@ function planContentVersion(input: {
       versionDir,
       manifestPath,
       entryPath: path.join(versionDir, CONTENT_ENTRY_FILES[kind]),
-      contractPath: CONTENT_CONTRACT_LABEL,
+      contractPath:
+        kind === "facet" ? FACET_CONTRACT_LABEL : CONTENT_CONTRACT_LABEL,
       copied: false,
       parentOrigin: parent.origin,
     },
@@ -981,7 +983,9 @@ export function planNewComponent(input: PlanNewComponentInput): PlanNewComponent
   );
   const contractPath =
     kind !== "tools"
-      ? CONTENT_CONTRACT_LABEL
+      ? kind === "facet"
+        ? FACET_CONTRACT_LABEL
+        : CONTENT_CONTRACT_LABEL
       : path.join(versionDir, "contract.ts");
 
   try {

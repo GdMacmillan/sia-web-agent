@@ -16,6 +16,11 @@ import { readFileSync } from "node:fs";
 import { FACET_NAME_PATTERN, CONTENT_ENTRY_FILES } from "./manifest.js";
 import type { ContentSource } from "./content.js";
 
+/** Identifies the built-in checks a facet version was held to (reported as the contract file). */
+export const FACET_CONTRACT_LABEL = "(built-in facet contract)";
+/** Bumped whenever the facet checks change, so a result names what judged it. */
+export const FACET_CONTRACT_REVISION = "1";
+
 /** Most files in one facet version. */
 export const FACET_MAX_FILES = 64;
 /** Most bytes in one facet version, all files together. */
@@ -82,6 +87,27 @@ function decodeUtf8(bytes: Buffer): string | null {
   }
 }
 
+/** The named references a browser reads inside an attribute and that can hide an address or a quote. */
+const NAMED_REFERENCES: Readonly<Record<string, string>> = {
+  colon: ":",
+  tab: "\t",
+  newline: "\n",
+  sol: "/",
+  bsol: "\\",
+  quot: '"',
+  apos: "'",
+  lpar: "(",
+  rpar: ")",
+  lt: "<",
+  gt: ">",
+  period: ".",
+  num: "#",
+  semi: ";",
+  comma: ",",
+  excl: "!",
+  equals: "=",
+};
+
 /** The named entities and numeric references a browser reads inside an attribute. */
 function decodeEntities(value: string): string {
   return value
@@ -91,9 +117,10 @@ function decodeEntities(value: string): string {
     .replace(/&#(\d+);?/g, (_m, dec: string) =>
       safeCodePoint(Number.parseInt(dec, 10)),
     )
-    .replace(/&colon;/gi, ":")
-    .replace(/&tab;/gi, "\t")
-    .replace(/&newline;/gi, "\n")
+    .replace(/&([a-z]+);/gi, (m, name: string) => {
+      const known = NAMED_REFERENCES[name.toLowerCase()];
+      return known !== undefined && name.toLowerCase() !== "amp" ? known : m;
+    })
     .replace(/&amp;/gi, "&");
 }
 
@@ -180,6 +207,9 @@ function cssUrls(css: string): string[] {
 
 /** The sentence for a CSS outside address, or null when none. */
 function cssProblem(file: string, css: string): string | null {
+  if (/@import/i.test(css)) {
+    return `${file}: has a CSS @import, which loads another stylesheet; a facet loads only its own files, so link the stylesheet from the page instead.`;
+  }
   for (const target of cssUrls(css)) {
     if (isOutsideAddress(addressOf(target))) {
       return `${file}: a CSS url() points outside the page ("${clip(target)}"); a facet loads only its own files.`;
@@ -196,7 +226,7 @@ function clip(value: string): string {
 /** The markup rules for one html or svg file, one sentence per rule broken. */
 function markupProblems(file: string, text: string): string[] {
   const problems: string[] = [];
-  const markup = text.replace(/<!--[\s\S]*?(?:-->|$)/g, " ");
+  const markup = text.replace(/<!--(?:-?>|[\s\S]*?(?:--!?>|$))/g, " ");
   const tags = parseTags(markup);
   let inlineScript = false;
   let eventAttribute: string | null = null;
@@ -220,11 +250,12 @@ function markupProblems(file: string, text: string): string[] {
       styleProblem = styleProblem ?? cssProblem(file, body);
     }
     for (const attribute of tag.attributes) {
-      if (/^on[a-z]/.test(attribute.name) && eventAttribute === null) {
-        eventAttribute = attribute.name;
+      const attributeName = decodeEntities(attribute.name);
+      if (/^on[a-z]/.test(attributeName) && eventAttribute === null) {
+        eventAttribute = attributeName;
       }
       if (attribute.name === "style") {
-        styleProblem = styleProblem ?? cssProblem(file, attribute.value);
+        styleProblem = styleProblem ?? cssProblem(file, decodeEntities(attribute.value));
       }
       const address = addressOf(attribute.value);
       if (

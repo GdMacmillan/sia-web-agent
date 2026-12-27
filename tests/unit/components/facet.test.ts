@@ -25,10 +25,15 @@ import {
   seedContentPath,
   versionContentSource,
 } from "../../../src/components/content.js";
-import { checkContent } from "../../../src/components/content-contract.js";
+import {
+  CONTENT_CONTRACT_REVISION,
+  checkContent,
+} from "../../../src/components/content-contract.js";
 import {
   FACET_ALLOWED_EXTENSIONS,
   FACET_CONTENT_TYPES,
+  FACET_CONTRACT_LABEL,
+  FACET_CONTRACT_REVISION,
   FACET_MAX_FILES,
   FACET_MAX_TOTAL_BYTES,
   checkFacet,
@@ -232,7 +237,95 @@ describe("the facet contract", () => {
     expect(out.join("\n")).toMatch(/link\.json/);
   });
 
+  describe("paths", () => {
+    const withPaths = (rels: string[]) => {
+      const source = facet(root, { "index.html": PAGE });
+      return {
+        ...source,
+        files: [
+          ...source.files,
+          ...rels.map((rel) => ({
+            rel,
+            abs: path.join(source.dir, "does-not-exist"),
+            symlink: false,
+          })),
+        ],
+      };
+    };
+
+    it.each([
+      ["a .. segment", "../outside.js"],
+      ["a .. segment in the middle", "a/../b.js"],
+      ["an absolute path", "/etc/passwd.json"],
+      ["a backslash path", "a\\b.js"],
+      ["a backslash .. path", "..\\b.js"],
+      ["a Windows drive path", "C:\\x.js"],
+    ])("refuses %s", (_label, rel) => {
+      const out = checkFacet(withPaths([rel]));
+      expect(out.length).toBeGreaterThan(0);
+      expect(out.join("\n")).toContain(rel);
+    });
+  });
+
+  it("has its own contract label and revision, and the content contract stays at 1", () => {
+    expect(FACET_CONTRACT_LABEL).toBe("(built-in facet contract)");
+    expect(FACET_CONTRACT_REVISION).toBe("1");
+    expect(CONTENT_CONTRACT_REVISION).toBe("1");
+  });
+
   describe("markup", () => {
+    it("refuses a CSS @import in a stylesheet, a style block and a style attribute", () => {
+      for (const files of [
+        { "index.html": PAGE, "style.css": `@import "other.css";` },
+        { "index.html": PAGE, "style.css": `@IMPORT url(other.css);` },
+        { "index.html": `<style>@import 'other.css';</style>` },
+        { "index.html": `<p style="@import 'x.css'">x</p>` },
+      ]) {
+        expect(problems(files).join("\n")).toMatch(/@import/);
+      }
+    });
+
+    it("decodes character references before it judges an address", () => {
+      for (const html of [
+        `<a href="&#106;avascript:alert(1)">x</a>`,
+        `<a href="javascript&colon;alert(1)">x</a>`,
+        `<img src="https&colon;&sol;&sol;example.com/a.png">`,
+        `<img src="&#x68;ttps://example.com/a.png">`,
+        `<img src="&sol;&sol;example.com/a.png">`,
+        `<p style="background:url(&quot;https://example.com/a.png&quot;)">x</p>`,
+        `<p style="background:url(https&colon;//example.com/a.png)">x</p>`,
+      ]) {
+        expect(problems({ "index.html": html }).length).toBeGreaterThan(0);
+      }
+    });
+
+    it("decodes character references in an attribute name before the on... check", () => {
+      const out = problems({ "index.html": `<p &#111;nclick="go()">x</p>` });
+      expect(out.join("\n")).toMatch(/onclick/);
+    });
+
+    it("ends a comment at --!> and does not hide markup after it", () => {
+      const out = problems({
+        "index.html": `<!-- note --!><button onclick="go()">x</button>`,
+      });
+      expect(out.join("\n")).toMatch(/onclick/);
+    });
+
+    it("ends a comment at <!--> and <!--->", () => {
+      for (const open of ["<!-->", "<!--->"]) {
+        const out = problems({
+          "index.html": `${open}<button onclick="go()">x</button>`,
+        });
+        expect(out.join("\n")).toMatch(/onclick/);
+      }
+    });
+
+    it("still ignores markup inside a real comment", () => {
+      expect(
+        problems({ "index.html": `<!-- <button onclick="go()">x</button> -->` }),
+      ).toEqual([]);
+    });
+
     it("refuses an inline script", () => {
       const out = problems({ "index.html": `<script>alert(1)</script>` });
       expect(out.join("\n")).toMatch(/index\.html.*script/i);
@@ -488,6 +581,8 @@ describe("authoring a facet", () => {
       version: first.plan.version,
     });
     expect(ok.ok).toBe(true);
+    expect(ok.loaded?.contract.file).toBe(FACET_CONTRACT_LABEL);
+    expect(first.plan.contractPath).toBe(FACET_CONTRACT_LABEL);
     writeFileSync(path.join(first.plan.versionDir, "index.html"), "<script>1</script>");
     const bad = await runComponentContract("facet-prs", {
       contentRoots: [root],

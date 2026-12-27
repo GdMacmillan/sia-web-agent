@@ -33,7 +33,7 @@ import { checkFacet } from "./facet-contract.js";
 /** Identifies the built-in checks a version was held to (reported as the contract file). */
 export const CONTENT_CONTRACT_LABEL = "(built-in content contract)";
 /** Bumped whenever the checks below change, so a result names what judged it. */
-export const CONTENT_CONTRACT_REVISION = "2";
+export const CONTENT_CONTRACT_REVISION = "1";
 
 /** Largest `SKILL.md`, in bytes. */
 export const SKILL_FILE_MAX_BYTES = 16 * 1024;

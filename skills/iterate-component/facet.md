@@ -10,8 +10,9 @@ message whenever something changes (at most four a second). Both carry the same 
 `asOf` (when the page received it), `source` (`live`, `stored` or `sample`), `runState`
 (`checking`, `working`, `idle`, `offline` or `none`) and `tray` (the owner's drafted answers, each
 `{ decisionId, answerId, status }` with status `draft`, `sent` or `taken`). The page also replies
-`answered { decisionId, state, reason? }` to the frame's one message. Read the bridge file in the
-web app (`agent-facet-bridge.ts`) for the exact shapes before you rely on a field.
+`answered { decisionId, state, reason? }` to the frame's one message. Write the page to cope with
+a field that is missing or of an unexpected type, and show something sensible rather than
+failing.
 
 **What it sends.** One message: `answer { decisionId, answerId }`, one of the answers you wrote
 for a decision, and only on a click. It adds a draft to the owner's tray and nothing more: a Facet
@@ -21,7 +22,8 @@ page from the checked record, never from text in the frame: the first line is
 label>`, then an optional `Note: ...` line.
 
 **The record is yours.** You decide its shape and publish it with `publish_facet_state { facet,
-record }`; the page reads only `decisions` and shows the rest to nobody. The tool refuses a record
+record }`; the page checks `decisions` and the frame receives the whole record, so anything you put in it
+can be drawn. The tool refuses a record
 the page would refuse and says why. Give each decision a stable id, set `taken` when you act on an
 answer, and publish again after the conversation has been summarized. Never call it inside a task.
 The tool may be missing in a run where the host hides it: if it is not in your tools, say so
@@ -48,3 +50,15 @@ the owner can judge the Preview from it.
 - It is served as `text/html; charset=utf-8` (`html`), `text/javascript; charset=utf-8` (`js`,
   `mjs`), `text/css; charset=utf-8` (`css`), `application/json; charset=utf-8` (`json`) or
   `image/svg+xml; charset=utf-8` (`svg`).
+
+**What the page may not do.** The frame blocks these, and the contract refuses them early so you
+hear why before the owner sees a blank page:
+
+- No inline script: a `script` element has a `src` and no content. Put the code in a file such as
+  `app.js` and load it with `<script src="app.js"></script>`.
+- No `on...` event attribute (`onclick`, `onload`, ...) in an html or svg file. Attach handlers
+  with `addEventListener` in a script file.
+- No `javascript:` address.
+- No `http:`, `https:` or `//` address in a `src`, `href` or `xlink:href`, or in a CSS `url()`;
+  a Facet loads only its own files, so copy what it needs into the version. No CSS `@import`.
+- No symbolic link: the version holds plain files only.

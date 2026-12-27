@@ -187,12 +187,12 @@ reader tells a failure; an answer that itself begins with `Error:` is
 prefixed `Answer: `. A cost the provider reported is sent through
 `deps.usage` (§5) once per call, also when the answer turned out unusable.
 
-`components/publish-facet-state` is a third `tools` seed, with one tool,
-`publish_facet_state`: the agent hands the platform the record its facet
-page draws (a title, a summary and up to 20 decisions, each with two or
-three answers). The platform keeps the latest record for the owner's page,
-and the record is data the page reads, never code. Its gate, twin and
-contract follow `image-generation`, and it reports no cost. See §11.
+`components/publish-facet-state` is a fourth `tools` seed, with one tool,
+`publish_facet_state`: the agent hands over the record its facet page draws
+(a title, a summary and up to 20 decisions, each with two or three answers).
+The tool stores nothing: the record is the call's own arguments, and the
+page reads it from the conversation as data, never as code. It has no gate
+and reports no cost. See §11.
 
 **How a seed version reaches an agent that already has the seed.** A new
 seed version is a new `.versions/<version>/` directory beside the old ones
@@ -1249,7 +1249,12 @@ the markup rules keep the page from reaching anything but its own files:
 - no `on...` attribute in an html or svg file;
 - no `javascript:` address;
 - no `http:`, `https:` or `//` address in a `src`, `href` or `xlink:href`,
-  or in a CSS `url()`.
+  or in a CSS `url()`;
+- no CSS `@import`.
+
+Comments are skipped the way a browser skips them (`-->` and `--!>` both
+end one), and character references are decoded before an address or an
+`on...` name is judged. A link to a file is refused.
 
 The check reads the markup as text. It holds what the agent writes to the
 rules above; it is not the only thing between a page and its owner's data.
