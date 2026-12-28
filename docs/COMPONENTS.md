@@ -1207,9 +1207,9 @@ A facet is a content kind, so it is never imported or run by the agent: the
 code-component loader and the skill server both pass it over. What a facet
 shows comes from the record its agent publishes with `publish_facet_state`
 (the `publish-facet-state` seed, §2). The page receives that record as data
-and draws it. The page can only propose an answer; the owner's click sends
-it, and the platform decides what happens next. Nothing in a facet reaches
-the agent, the network or another person's page.
+and draws it. The page can only propose an answer; the owner sends it, and
+the platform decides what happens next. Nothing in a facet reaches the agent
+or another person's page.
 
 ### Names, files and limits
 
