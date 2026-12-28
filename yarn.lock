@@ -1196,23 +1196,23 @@
   resolved "https://registry.yarnpkg.com/@hono/node-server/-/node-server-2.1.1.tgz#9cfa8649e9ecbcd48edf505b103002402ea51e70"
   integrity sha512-ELuehkj5VCBdgEw9zs+ivkKwyzzUCSQuE96YmiPvn1ECBoZCczbFXJLeEGMTYjphP6gydh4pHMqEYPVMYUVgQg==
 
-"@huggingface/inference@4.14.2":
-  version "4.14.2"
-  resolved "https://registry.yarnpkg.com/@huggingface/inference/-/inference-4.14.2.tgz#392731bc663b283381f8b7892db18738d0ff75e0"
-  integrity sha512-KnbmK4JbheT5FOo/4dH1OW8bpI90scFyJROV4VDeIcHUVmFomjA5uPJP6v+MRFM0FLQz/FfMeIdUwp5qYUEAkw==
+"@huggingface/inference@4.14.3":
+  version "4.14.3"
+  resolved "https://registry.yarnpkg.com/@huggingface/inference/-/inference-4.14.3.tgz#b4aa90675ac9b773b27529f424a1b2ff37849ef0"
+  integrity sha512-CtIK0fUqetEmq/dPXDUqydKkhGgkA6qBZDlQc1ej1zNFQWhkAaPfOlhLf2WvOVb8aBuRYA0XxbV043US9bS3vg==
   dependencies:
     "@huggingface/jinja" "^0.5.13"
-    "@huggingface/tasks" "^0.22.36"
+    "@huggingface/tasks" "^0.22.56"
 
 "@huggingface/jinja@^0.5.13":
   version "0.5.13"
   resolved "https://registry.yarnpkg.com/@huggingface/jinja/-/jinja-0.5.13.tgz#57b64e2172eaed4bee2cb74230832047d539a08d"
   integrity sha512-jM17MqFily1iyT/1LD3r5w8/CZiyapVB0+7vOw48PfVtzyKsXStmHE4jVTyDAD05Tqv3un1xrS9ILUU1ugQAYQ==
 
-"@huggingface/tasks@^0.22.36":
-  version "0.22.70"
-  resolved "https://registry.yarnpkg.com/@huggingface/tasks/-/tasks-0.22.70.tgz#9dd1934efe0738798512e3f64740f3b39dd1a04a"
-  integrity sha512-YYx3knnHSLzeDkX3lLnTQTh4/UUyLDJ0Lg8/Hgt5QoMhux6n2PF+WHeaiCOi500NqYqtdb26AzJ32WQfeH6Fog==
+"@huggingface/tasks@^0.22.56":
+  version "0.22.77"
+  resolved "https://registry.yarnpkg.com/@huggingface/tasks/-/tasks-0.22.77.tgz#dbbb4a46989c9c60602b99359304e13a9fa613b5"
+  integrity sha512-DB/UdxXJ4U9XVL8O5dEtH5BJiclIBK5FFtPfQW08OKXFFQZMh+EI50IjQLOSXBQvkEjva+LDdn7pmTT7lB3THQ==
 
 "@humanfs/core@^0.19.2":
   version "0.19.2"
