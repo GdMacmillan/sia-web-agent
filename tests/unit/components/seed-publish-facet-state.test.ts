@@ -338,19 +338,71 @@ describe("seed publish-facet-state component", () => {
     });
 
     describe("control characters", () => {
-      const bad = ["a\nb", "a\rb", "a\tb", "a\u0000b", "a\u001fb", "a\u007fb"];
+      const bad = [
+        "a\nb",
+        "a\rb",
+        "a\tb",
+        "a\u0000b",
+        "a\u001fb",
+        "a\u007fb",
+        "a\u0080b",
+        "a\u0085b",
+        "a\u009fb",
+        "a\u2028b",
+        "a\u2029b",
+        "a\u061cb",
+        "a\u200eb",
+        "a\u200fb",
+        "a\u202ab",
+        "a\u202eb",
+        "a\u2066b",
+        "a\u2069b",
+      ];
+      // Just outside each range: these stay allowed.
+      const fine = [
+        "a b",
+        "a\u00a0b",
+        "a\u061bb",
+        "a\u061db",
+        "a\u200db",
+        "a\u2010b",
+        "a\u2027b",
+        "a\u202fb",
+        "a\u2065b",
+        "a\u206ab",
+        "a\u00e9b",
+      ];
+
+      it.each(fine)("allows %j in an item, a proposal and a label", async (text) => {
+        const out = await publish({
+          facet: FACET,
+          record: {
+            decisions: [
+              decision({
+                item: text,
+                proposal: text,
+                answers: [
+                  { id: "a", label: text },
+                  { id: "b", label: "B" },
+                ],
+              }),
+            ],
+          },
+        });
+        expect(out.startsWith("Published to ")).toBe(true);
+      });
 
       it.each(bad)("refuses %j in an item", async (item) => {
         await refused(
           { decisions: [decision({ item })] },
-          "item has a line break or control character.",
+          "item has a line break, control character or text-direction mark.",
         );
       });
 
       it.each(bad)("refuses %j in a proposal", async (proposal) => {
         await refused(
           { decisions: [decision({ proposal })] },
-          "proposal has a line break or control character.",
+          "proposal has a line break, control character or text-direction mark.",
         );
       });
 

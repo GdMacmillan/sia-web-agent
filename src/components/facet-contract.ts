@@ -46,11 +46,11 @@ export const FACET_CONTENT_TYPES: Readonly<Record<string, string>> = {
 export const FACET_ALLOWED_EXTENSIONS: readonly string[] =
   Object.keys(FACET_CONTENT_TYPES);
 
-/** The extension as written, without the dot, or "" when the name has none. */
+/** The extension in lower case, without the dot, or "" when the name has none. */
 function extensionOf(rel: string): string {
   const base = rel.slice(rel.lastIndexOf("/") + 1);
   const dot = base.lastIndexOf(".");
-  return dot <= 0 ? "" : base.slice(dot + 1);
+  return dot <= 0 ? "" : base.slice(dot + 1).toLowerCase();
 }
 
 /** The reason `rel` is not a servable path, or null when it is. */

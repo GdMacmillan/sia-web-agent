@@ -33,8 +33,10 @@ const ANSWER_ID_RE = /^[a-z0-9-]{1,32}$/;
 const ITEM_MAX = 120;
 const PROPOSAL_MAX = 280;
 const LABEL_MAX = 40;
+// Line breaks, control characters and the marks that reorder text: C0, DEL,
+// C1, U+2028, U+2029, U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069.
 // eslint-disable-next-line no-control-regex
-const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const REFUSED_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
 
 type Check =
   { ok: true; record: Record<string, unknown> } | { ok: false; reason: string };
@@ -52,8 +54,8 @@ function textProblem(what: string, value: unknown, max: number): string | null {
   if (value.length > max) {
     return `${what} is ${value.length} characters; the most is ${max}.`;
   }
-  if (CONTROL_CHAR_RE.test(value)) {
-    return `${what} has a line break or control character.`;
+  if (REFUSED_CHAR_RE.test(value)) {
+    return `${what} has a line break, control character or text-direction mark.`;
   }
   return null;
 }

@@ -180,9 +180,21 @@ describe("the facet contract", () => {
     expect(out[0]).toMatch(/logo\.png/);
   });
 
-  it("refuses an upper-case extension", () => {
-    const out = problems({ "index.html": PAGE, "Style.CSS": "a{}" });
-    expect(out.join("\n")).toMatch(/Style\.CSS/);
+  it("passes an upper-case extension", () => {
+    expect(
+      problems({ "index.html": PAGE, "app.JS": "1;", "STYLE.CSS": "a{}" }),
+    ).toEqual([]);
+  });
+
+  it("still refuses a .txt file in any letter case", () => {
+    for (const [base, name] of [
+      ["lower", "notes.txt"],
+      ["upper", "NOTES.TXT"],
+    ]) {
+      const out = problems({ "index.html": PAGE, [name]: "x" }, base);
+      expect(out).toHaveLength(1);
+      expect(out[0]).toContain(name);
+    }
   });
 
   it("refuses a NUL byte", () => {

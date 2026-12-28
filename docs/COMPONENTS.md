@@ -1230,8 +1230,8 @@ there besides the page's files; a facet version never carries a
 - Each path is relative and uses `/`. Each folder or file name matches
   `^[A-Za-z0-9_-][A-Za-z0-9._-]*$`, so there are no hidden files or
   folders and no `..`. At most 8 segments and 200 characters.
-- Each file ends in a lower-case `html`, `js`, `mjs`, `css`, `json` or
-  `svg`, holds valid UTF-8 text and has no NUL byte. A link is refused.
+- Each file ends in an `html`, `js`, `mjs`, `css`, `json` or
+  `svg` extension (in any letter case), holds valid UTF-8 text and has no NUL byte. A link is refused.
 
 The authoring tools write a facet with several files and folders in one
 version, and preparing the next version copies every file and folder of
