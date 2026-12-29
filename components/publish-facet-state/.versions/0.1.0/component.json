@@ -1,0 +1,11 @@
+{
+  "name": "publish-facet-state",
+  "version": "0.1.0",
+  "kind": "tools",
+  "intent": "Publish the small record a Facet page shows: the agent's own decisions for its owner to answer. The call's arguments are the record; nothing is written anywhere else.",
+  "sdk": "^1.3.0",
+  "depth": 0,
+  "lineage": {
+    "producedBy": "seed"
+  }
+}

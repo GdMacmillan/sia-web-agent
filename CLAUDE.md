@@ -66,7 +66,7 @@ src/                     # agent source
 ├── utils/               # shared utilities
 ├── vendor/              # vendored code
 └── web-search/          # Tavily backend
-components/              # seed component versions (execute-code, image-generation, watch-video)
+components/              # seed component versions (execute-code, image-generation, watch-video, publish-facet-state)
 prompts/                 # system prompts: manager, planner, researcher, answer, plus shared and no-web-search
 skills/                  # extended capabilities loaded on demand
 scripts/                 # maintenance scripts (prompt budget, seed sync)
@@ -195,6 +195,15 @@ the orchestrator:
   format. The cost is reported to the host once through `deps.usage`.
   `read_file` on a video file points at it, or says the provider can't
   watch video when it is absent.
+- **Facet record** (`components/publish-facet-state`, a seed component of kind
+  `tools`): `publish_facet_state` — `{ facet, record }`. Publishes the small
+  JSON record a Facet page shows its owner (mainly `decisions`: questions the
+  owner answers with a click). Offered to every agent, with no provider or
+  key gate. It writes nothing: the record is the call's own arguments. A
+  record the page would refuse (name, size over 48 KB, more than 20
+  decisions, duplicate ids, control characters, bad answers) comes back as a
+  `Not published: <reason>` line, and so does a call made inside a task.
+  The result is one line, `Published to <facet> (<n> decisions, <k> KB)`.
 - **Code Interpreter** (`src/code-interpreter/`, opt-in via
   `ENABLE_CODE_INTERPRETER=true`): `eval` — JavaScript in a sandboxed
   QuickJS WASM REPL with an in-REPL `task()` for parallel subagent
@@ -301,7 +310,8 @@ The agent's runtime behavior is defined by:
   A `kind: middleware` component with `replaces` swaps a bundled
   middleware by name at both the main and the sub-agent site;
   `kind: tools` appends tools after the built-ins; `kind: service`
-  publishes a value for other components. A bad component is skipped
+  publishes a value for other components; `kind: facet` is a page for its
+  owner (see the `iterate-component` skill, *A Facet*). A bad component is skipped
   with a warning, never fatal; with no component root present the stack
   assembles exactly as before. The first component ships as the **seed**
   `components/execute-code` (the `execute_code` wrapper, with a six-case
@@ -313,7 +323,10 @@ The agent's runtime behavior is defined by:
   `tools`), carries `generate_image` and `list_image_models`; it has a
   twin for type checking and tests but no bundled fallback, so when it
   fails to load the tools are absent. A third, `components/watch-video`
-  (kind `tools`), carries `watch_video` on the same terms. See
+  (kind `tools`), carries `watch_video` on the same terms, and a fourth,
+  `components/publish-facet-state` (kind `tools`), carries
+  `publish_facet_state` the same way. A `kind: facet` component is a small
+  page its owner opens and nobody else sees. See
   [`docs/COMPONENTS.md`](docs/COMPONENTS.md).
 
 Both are first-class self-modification surfaces. When the agent is

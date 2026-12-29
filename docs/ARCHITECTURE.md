@@ -346,6 +346,10 @@ Additional tools come from middleware (not from `createStandardTools`):
 - **Video** — `watch_video` (via the seed component
   `components/watch-video`; only when the provider is OpenRouter with a
   key).
+- **Facet record** — `publish_facet_state` (via the seed component
+  `components/publish-facet-state`; offered to every agent, refused inside
+  a task). The record is the call's own arguments; nothing is stored by
+  the tool.
 - **Sub-agent delegation** — `task` (via `createSubAgentMiddleware`).
 
 ## Backends

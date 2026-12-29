@@ -208,3 +208,254 @@ export function stubSkillSource(input: {
     "",
   ].join("\n");
 }
+
+/**
+ * The manifest of a new facet's first version: `kind: facet`, its entry the
+ * page's `index.html`, no parent.
+ */
+export function newFacetManifest(
+  input: NewComponentManifestInput,
+): Record<string, unknown> {
+  return {
+    name: input.name,
+    version: input.version ?? NEW_COMPONENT_VERSION,
+    kind: "facet",
+    intent: input.intent,
+    sdk: "^1.0.0",
+    entry: "index.html",
+    depth: 0,
+    lineage: {
+      need: input.need,
+      producedBy: input.producedBy,
+    },
+  };
+}
+
+/** The sample record a new facet starts with: two open decisions, as an agent would publish them. */
+const FACET_SAMPLE_RECORD = {
+  title: "Dependency updates",
+  summary: "Two pull requests wait for an answer.",
+  decisions: [
+    {
+      id: "bump-markdown-parser",
+      item: "markdown-parser 4.2.1 to 4.3.0 (web)",
+      proposal:
+        "Merge. The release notes list only fixes, and the tests passed on the pull request.",
+      answers: [
+        { id: "merge", label: "Merge it" },
+        { id: "hold", label: "Hold for now" },
+      ],
+    },
+    {
+      id: "bump-test-runner",
+      item: "test-runner 8.0.0 to 9.0.0 (agent)",
+      proposal:
+        "Close. This is a major version and the config file format changed; take it as its own task.",
+      answers: [
+        { id: "close", label: "Close it" },
+        { id: "task", label: "Make it a task" },
+        { id: "merge", label: "Merge anyway" },
+      ],
+    },
+  ],
+};
+
+/** Source of a new facet's `index.html`: the page shell, scripts and styles as files. */
+function stubFacetHtml(name: string): string {
+  return [
+    "<!doctype html>",
+    '<html lang="en">',
+    "  <head>",
+    '    <meta charset="utf-8" />',
+    '    <meta name="viewport" content="width=device-width, initial-scale=1" />',
+    `    <title>${name}</title>`,
+    '    <link rel="stylesheet" href="style.css" />',
+    "  </head>",
+    "  <body>",
+    '    <main id="app"><p>Waiting for your agent.</p></main>',
+    '    <script src="app.js"></script>',
+    "  </body>",
+    "</html>",
+    "",
+  ].join("\n");
+}
+
+const STUB_FACET_STYLE = `body {
+  margin: 0;
+  font: 14px/1.45 system-ui, sans-serif;
+  color: #1c1c1e;
+  background: #ffffff;
+}
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+h1 {
+  font-size: 1.2rem;
+  margin: 0 0 0.25rem;
+}
+.meta {
+  color: #6b6b70;
+  margin: 0 0 1rem;
+}
+.decision {
+  border: 1px solid #d8d8dc;
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin: 0 0 0.75rem;
+}
+.decision h2 {
+  font-size: 1rem;
+  margin: 0 0 0.25rem;
+}
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+button {
+  font: inherit;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid #b9b9c0;
+  border-radius: 6px;
+  background: #f4f4f6;
+  cursor: pointer;
+}
+button[aria-pressed="true"] {
+  background: #dfe9ff;
+  border-color: #6b8de0;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+`;
+
+/**
+ * The script of a new facet. It listens only to the page that holds its
+ * frame, draws every value with `textContent` (a record is data, never
+ * markup), offers one button per answer of each decision the agent has not
+ * acted on, and reports a click as one `answer` message, which only adds a
+ * draft for the owner to send.
+ */
+const STUB_FACET_SCRIPT = `"use strict";
+
+// The page that holds this frame sends the record in "init" and "update"
+// messages. Only that page is listened to.
+const app = document.getElementById("app");
+let view = null;
+let notice = "";
+
+function node(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text !== undefined) {
+    element.textContent = text;
+  }
+  if (className !== undefined) {
+    element.className = className;
+  }
+  return element;
+}
+
+function drafted(decisionId) {
+  const tray = view && Array.isArray(view.tray) ? view.tray : [];
+  const entry = tray.find((t) => t.decisionId === decisionId);
+  return entry === undefined ? null : entry.answerId;
+}
+
+function answerButton(decision, answer) {
+  const button = node("button", answer.label);
+  button.type = "button";
+  button.setAttribute("aria-pressed", String(drafted(decision.id) === answer.id));
+  button.disabled = view.readOnly === true;
+  button.addEventListener("click", () => {
+    window.parent.postMessage(
+      { type: "answer", decisionId: decision.id, answerId: answer.id },
+      "*",
+    );
+  });
+  return button;
+}
+
+function decisionCard(decision) {
+  const card = node("section", undefined, "decision");
+  card.appendChild(node("h2", decision.item));
+  card.appendChild(node("p", decision.proposal));
+  if (decision.taken !== undefined) {
+    const taken = decision.answers.find((a) => a.id === decision.taken);
+    card.appendChild(
+      node("p", "Your agent acted on: " + (taken ? taken.label : decision.taken), "meta"),
+    );
+    return card;
+  }
+  const row = node("div", undefined, "answers");
+  for (const answer of decision.answers) {
+    row.appendChild(answerButton(decision, answer));
+  }
+  card.appendChild(row);
+  return card;
+}
+
+function render() {
+  app.replaceChildren();
+  const record = view === null ? null : view.record;
+  if (record === null || typeof record !== "object") {
+    app.appendChild(node("h1", "Nothing from your agent yet"));
+    app.appendChild(
+      node("p", "When your agent publishes its state, this page fills in.", "meta"),
+    );
+    return;
+  }
+  app.appendChild(node("h1", typeof record.title === "string" ? record.title : view.facet));
+  if (typeof record.summary === "string") {
+    app.appendChild(node("p", record.summary, "meta"));
+  }
+  if (notice !== "") {
+    app.appendChild(node("p", notice, "meta"));
+  }
+  const decisions = Array.isArray(record.decisions) ? record.decisions : [];
+  if (decisions.length === 0) {
+    app.appendChild(node("p", "No decisions are waiting.", "meta"));
+  }
+  for (const decision of decisions) {
+    app.appendChild(decisionCard(decision));
+  }
+}
+
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent) {
+    return;
+  }
+  const data = event.data;
+  if (data === null || typeof data !== "object") {
+    return;
+  }
+  if (data.type === "init" || data.type === "update") {
+    view = data;
+    notice = "";
+    render();
+  } else if (data.type === "answered" && view !== null) {
+    notice = data.state === "refused" && typeof data.reason === "string" ? data.reason : "";
+    render();
+  }
+});
+
+render();
+`;
+
+/**
+ * The files of a new facet's first version, by path relative to the version
+ * folder. A version whose contract passes as written: the page shell, a
+ * script that shows the record and its decisions, a style file and a
+ * realistic sample record to judge the page by before a real one exists.
+ */
+export function stubFacetFiles(name: string): Record<string, string> {
+  return {
+    "index.html": stubFacetHtml(name),
+    "app.js": STUB_FACET_SCRIPT,
+    "style.css": STUB_FACET_STYLE,
+    "sample-record.json": `${JSON.stringify(FACET_SAMPLE_RECORD, null, 2)}\n`,
+  };
+}

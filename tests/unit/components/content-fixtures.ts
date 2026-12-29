@@ -53,7 +53,7 @@ export interface ContentVersionOptions {
 /** Write a host version of `skill-<base>` / `prompt-<role>` under `root`. */
 export function writeContentVersion(
   root: string,
-  kind: "skill" | "prompt",
+  kind: "skill" | "prompt" | "facet",
   base: string,
   version: string,
   options: ContentVersionOptions,
@@ -71,7 +71,12 @@ export function writeContentVersion(
         kind,
         intent: `A test ${kind}.`,
         sdk: "^1.0.0",
-        entry: kind === "skill" ? "SKILL.md" : "prompt.md",
+        entry:
+          kind === "skill"
+            ? "SKILL.md"
+            : kind === "facet"
+              ? "index.html"
+              : "prompt.md",
         lineage: { parent: `${name}@1.0.0`, producedBy: "test" },
         ...options.manifest,
       },

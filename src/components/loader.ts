@@ -171,6 +171,15 @@ export async function loadComponents(
     // A skill or prompt version is text the agent reads where it is served
     // (the skills list, `load_skill`, the prompt loader), not code: it is
     // registered so it can be described, and never imported.
+    if (manifest.kind === "facet") {
+      // A facet is a page its owner opens, served by the host: never
+      // imported and never part of the agent.
+      logger.debug(
+        { component: manifest.name, version: manifest.version, root: component.root },
+        "facet skipped (not loaded into the agent)",
+      );
+      continue;
+    }
     if (isContentKind(manifest.kind)) {
       result.components.push(component);
       logger.info(

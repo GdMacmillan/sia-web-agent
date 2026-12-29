@@ -43,7 +43,7 @@ interface Captured {
   body: Record<string, unknown> | undefined;
 }
 
-function fakeHost() {
+function fakeHost(componentVersionReply?: () => Response) {
   const captured: Captured[] = [];
   const fetchImpl = jest.fn(
     async (url: unknown, init: unknown): Promise<Response> => {
@@ -62,7 +62,7 @@ function fakeHost() {
         );
       }
       if (u.endsWith("/chat/component-version")) {
-        return new Response("{}", { status: 202 });
+        return componentVersionReply?.() ?? new Response("{}", { status: 202 });
       }
       if (u.endsWith("/chat/publish")) {
         return new Response("{}", { status: 200 });
@@ -299,7 +299,7 @@ describe("component tools — skills and prompts", () => {
           { name: "x", kind: "widget", intent: "i", need: "n" },
           config,
         ),
-      ).toContain('kind must be "tools" or "skill"');
+      ).toContain('kind must be "tools", "skill" or "facet"');
       expect(
         await byName(tools(), "create_component").invoke(
           { name: "prompt-answer", kind: "skill", intent: "i", need: "n" },
@@ -342,8 +342,8 @@ describe("component tools — skills and prompts", () => {
   });
 
   describe("announce_component_version", () => {
-    const announcing = () => {
-      const host_ = fakeHost();
+    const announcing = (componentVersionReply?: () => Response) => {
+      const host_ = fakeHost(componentVersionReply);
       const graph = memoryGraph();
       const t = tools({
         daemonUrl: "http://127.0.0.1:7700",
@@ -358,6 +358,48 @@ describe("component tools — skills and prompts", () => {
           ?.body;
       return { t, eventBody, graph };
     };
+
+    it("passes on the host's reason when it refuses an announce", async () => {
+      const reason = "This Facet's files never reached the host, so it can't be accepted.";
+      const { t } = announcing(
+        () =>
+          new Response(JSON.stringify({ error: "files_missing", message: reason }), {
+            status: 409,
+          }),
+      );
+      await prepare(t, "skill-probe");
+      const text = await byName(t, "announce_component_version").invoke(
+        { name: "skill-probe", version: "1.0.1", summary: "Adds a rule." },
+        config,
+      );
+      expect(text).toContain("rejected by the host (409)");
+      expect(text).toContain(reason);
+    });
+
+    it("falls back to the error code, then to plain text, when the host's refusal has no message", async () => {
+      for (const [body, expected] of [
+        [JSON.stringify({ error: "files_missing" }), "files_missing"],
+        ["upload too slow", "upload too slow"],
+      ] as const) {
+        const { t } = announcing(() => new Response(body, { status: 504 }));
+        await prepare(t, "skill-probe");
+        const text = await byName(t, "announce_component_version").invoke(
+          { name: "skill-probe", version: "1.0.1", summary: "Adds a rule." },
+          config,
+        );
+        expect(text).toContain(`rejected by the host (504): ${expected}.`);
+      }
+    });
+
+    it("says only the status when the refusal has no body", async () => {
+      const { t } = announcing(() => new Response("", { status: 500 }));
+      await prepare(t, "skill-probe");
+      const text = await byName(t, "announce_component_version").invoke(
+        { name: "skill-probe", version: "1.0.1", summary: "Adds a rule." },
+        config,
+      );
+      expect(text).toContain("rejected by the host (500).");
+    });
 
     it("sends a skill candidate's diff and records it on its lineage", async () => {
       const { t, eventBody, graph } = announcing();

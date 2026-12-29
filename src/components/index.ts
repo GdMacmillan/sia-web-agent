@@ -10,6 +10,7 @@ export {
   CONTENT_KINDS,
   CONTENT_NAME_PREFIXES,
   ComponentManifestSchema,
+  FACET_NAME_PATTERN,
   PROMPT_ROLES,
   isContentKind,
   isPromptRole,
@@ -157,6 +158,18 @@ export {
   type PromptInvariant,
 } from "./content-contract.js";
 export {
+  FACET_ALLOWED_EXTENSIONS,
+  FACET_CONTENT_TYPES,
+  FACET_CONTRACT_LABEL,
+  FACET_CONTRACT_REVISION,
+  FACET_MAX_FILES,
+  FACET_MAX_PATH_CHARS,
+  FACET_MAX_PATH_SEGMENTS,
+  FACET_MAX_TOTAL_BYTES,
+  FACET_SEGMENT_PATTERN,
+  checkFacet,
+} from "./facet-contract.js";
+export {
   DIFF_CONTEXT_LINES,
   DIFF_MAX_BYTES,
   capDiff,
@@ -179,7 +192,9 @@ export {
   TOOL_NAME_PATTERN,
   defaultToolName,
   newComponentManifest,
+  newFacetManifest,
   newSkillManifest,
+  stubFacetFiles,
   stubSkillSource,
   stubContractSource,
   stubEntrySource,

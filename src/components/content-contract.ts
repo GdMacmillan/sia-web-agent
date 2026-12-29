@@ -1,5 +1,5 @@
 /**
- * The built-in contract of a skill or prompt version.
+ * The built-in contract of a skill, prompt or facet version.
  *
  * A content version carries no contract of its own — the agent would be
  * writing the check that judges its own prompt. Instead every skill and
@@ -28,6 +28,7 @@ import {
   type PromptRole,
 } from "./manifest.js";
 import type { ContentSource } from "./content.js";
+import { checkFacet } from "./facet-contract.js";
 
 /** Identifies the built-in checks a version was held to (reported as the contract file). */
 export const CONTENT_CONTRACT_LABEL = "(built-in content contract)";
@@ -223,6 +224,9 @@ export function checkContent(
   opts: ContentCheckOptions = {},
 ): string[] {
   try {
+    if (source.kind === "facet") {
+      return checkFacet(source);
+    }
     return source.kind === "skill"
       ? checkSkill(source)
       : checkPrompt(source, opts);
