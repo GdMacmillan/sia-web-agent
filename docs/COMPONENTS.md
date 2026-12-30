@@ -897,7 +897,9 @@ another only when it has something new to say: whether the agent's source tree h
 the host staged, with up to ten paths of each kind, and which upstreams the
 host offers this agent's components (`HOST_CONTRACT.md` §3.5, §3.7). It is
 kept beside the stored messages, never among them, and the system prompt
-stays byte-stable.
+stays byte-stable. The same middleware adds a `budget` message when the host
+reports that the spending limit for the agent's model calls is nearly used
+(`HOST_CONTRACT.md` §3.5).
 
 Search is by words, not metadata: the need, the names and the outcome are
 in the title, content and tags for that reason. A raw entity can be

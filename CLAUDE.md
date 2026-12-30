@@ -262,7 +262,9 @@ Non-tool middleware worth knowing about:
   A component reports a paid call that is not a chat completion through
   `deps.usage.report`, which sends the same envelope with zero tokens, a
   `kind` and a `reportedCostUsd`
-- `capExhaustionMiddleware` — guards against runaway recursion
+- `capExhaustionMiddleware` — reports a key that cannot spend as
+  `cap_exhausted`; when a main-agent run is cut off that way part-way
+  through, asks the host for one final reply (`final-reply.ts`)
 - `summarizationMiddleware` — compresses context when near token limit
 - `hostContextMiddleware` / `systemPromptCacheMiddleware` — keep the
   system prompt byte-stable (date and in-history context go in tagged

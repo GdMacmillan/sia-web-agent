@@ -7,6 +7,9 @@
  * with a reason the host can turn into a message (see
  * `middleware/cap-exhaustion.ts`).
  *
+ * OpenRouter's refusals are HTTP 402 or 403 with `metadata.limit_source`
+ * naming which limit stopped the call. Its 429 is only ever a rate limit.
+ *
  * Anthropic's errors are read from the `@anthropic-ai/sdk` `APIError` that
  * `ChatAnthropic` rethrows: `status`, the error `type` and `error_code` from
  * the JSON body, and the API's own message. Matching on message text is kept
@@ -52,6 +55,88 @@ interface AnthropicErrorBody {
 
 const asString = (value: unknown): string | undefined =>
   typeof value === "string" && value.length > 0 ? value : undefined;
+
+/** Why an OpenRouter call cannot be paid for. */
+export type OpenRouterSpendReason =
+  /** The key's own limit is reached. */
+  | "key_limit"
+  /** The account's balance cannot cover the request. */
+  | "credits"
+  /** A budget an administrator set is reached. */
+  | "budget_limit";
+
+// A source not listed here (such as `openrouter_in_flight_budget`, which
+// clears by itself) is not a spend refusal.
+const OPENROUTER_LIMIT_SOURCES: ReadonlyMap<string, OpenRouterSpendReason> =
+  new Map([
+    ["openrouter_key_limit", "key_limit"],
+    ["openrouter_credits", "credits"],
+    ["openrouter_guardrail_budget", "budget_limit"],
+    ["openrouter_workspace_budget", "budget_limit"],
+  ]);
+
+function parsedBody(body: unknown): unknown {
+  if (typeof body !== "string") return body;
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Classify an error thrown by an OpenRouter model call. `undefined` means it
+ * is not a spend refusal and keeps its normal handling.
+ *
+ * `ChatOpenRouter` puts `statusCode` and `metadata` on the error itself; the
+ * other places are read so that another client's error shape still
+ * classifies.
+ */
+export function classifyOpenRouterSpendError(
+  err: unknown,
+): OpenRouterSpendReason | undefined {
+  if (typeof err !== "object" || err === null) return undefined;
+  const e = err as {
+    status?: unknown;
+    statusCode?: unknown;
+    metadata?: unknown;
+    error?: { metadata?: unknown } | null;
+    body?: unknown;
+  };
+  const status = typeof e.statusCode === "number" ? e.statusCode : e.status;
+  if (status !== 402 && status !== 403) return undefined;
+  const body = parsedBody(e.body) as {
+    error?: { metadata?: unknown } | null;
+  } | null;
+  for (const metadata of [
+    e.metadata,
+    e.error?.metadata,
+    body?.error?.metadata,
+  ]) {
+    const source = (metadata as { limit_source?: unknown } | null | undefined)
+      ?.limit_source;
+    if (typeof source === "string") {
+      return OPENROUTER_LIMIT_SOURCES.get(source);
+    }
+  }
+  return undefined;
+}
+
+const SPEND_REASONS: ReadonlySet<string> = new Set<string>([
+  "key_limit",
+  "credits",
+  "budget_limit",
+  "anthropic_credit",
+  "anthropic_spend_limit",
+]);
+
+/**
+ * Whether a `cap_exhausted` reason means money ran out, as opposed to a key
+ * that is wrong, missing or not set up.
+ */
+export function isSpendReason(reason: string): boolean {
+  return SPEND_REASONS.has(reason);
+}
 
 /** The fields of an Anthropic API error, or `undefined` for anything else. */
 function readAnthropicError(err: unknown):

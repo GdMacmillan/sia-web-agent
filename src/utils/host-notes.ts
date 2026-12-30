@@ -2,7 +2,7 @@
  * Host notes: context the harness adds to a conversation, kept where it was
  * first sent.
  *
- * Today's date and the host's report about this process both change while a
+ * Today's date and the host's reports about this process both change while a
  * conversation runs. Sending only the current value, at the end of every
  * request, would take the previous one out from between two messages the
  * model has already seen. That breaks two things that depend on a request
@@ -26,7 +26,7 @@
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { z } from "zod/v3";
 
-export type HostNoteKind = "date" | "situation" | "tools";
+export type HostNoteKind = "date" | "situation" | "tools" | "budget";
 
 /** One recorded note. */
 export interface HostNote {
@@ -46,7 +46,7 @@ export const HostNotesStateSchema = z.object({
     .array(
       z.object({
         after: z.string(),
-        kind: z.enum(["date", "situation", "tools"]),
+        kind: z.enum(["date", "situation", "tools", "budget"]),
         text: z.string(),
       }),
     )

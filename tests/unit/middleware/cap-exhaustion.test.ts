@@ -7,6 +7,7 @@ import { describe, it, expect, jest } from "@jest/globals";
 import { createCapExhaustionMiddleware } from "../../../src/middleware/cap-exhaustion.js";
 import { fakeAnthropic } from "../helpers/fake-anthropic.js";
 import { anthropicError, textError } from "../helpers/anthropic-errors.js";
+import { openRouterError } from "../helpers/openrouter-errors.js";
 
 const quiet = { warn: () => {} };
 
@@ -92,17 +93,30 @@ describe("capExhaustionMiddleware", () => {
   describe("an OpenRouter model", () => {
     const model = { getName: () => "ChatOpenRouter", model: "anthropic/claude-sonnet-4-6" };
 
-    it("reports a key limit 429", async () => {
-      const error = Object.assign(new Error("Key limit exceeded"), {
-        status: 429,
-        body: { error: { metadata: { reason: "key_limit" } } },
-      });
+    it("reports a spent key and rethrows", async () => {
+      const error = openRouterError(403, "openrouter_key_limit");
       const { writer, outcome } = await run(model, error);
       expect(outcome).toBe(error);
       expect(writer.mock.calls[0][0]).toMatchObject({
         type: "cap_exhausted",
         data: { reason: "key_limit", model: "anthropic/claude-sonnet-4-6" },
       });
+      expect((writer.mock.calls[0][0] as any).data).not.toHaveProperty(
+        "finalReply",
+      );
+    });
+
+    it.each([
+      ["a rate limit", openRouterError(429, "openrouter_key_limit")],
+      [
+        "an in-flight budget",
+        openRouterError(402, "openrouter_in_flight_budget"),
+      ],
+      ["a 403 that names no limit", openRouterError(403)],
+    ])("reports nothing for %s", async (_label, error) => {
+      const { writer, outcome } = await run(model, error);
+      expect(outcome).toBe(error);
+      expect(writer).not.toHaveBeenCalled();
     });
 
     it("does not read Anthropic's reasons into an OpenRouter error", async () => {

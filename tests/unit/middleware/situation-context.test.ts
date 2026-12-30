@@ -10,7 +10,9 @@
 import { describe, it, expect } from "@jest/globals";
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import {
+  BUDGET_ROOM_AGAIN_NOTE,
   createSituationCache,
+  formatBudgetNote,
   createSituationContextMiddleware,
   formatAgentSourceLine,
   formatSituation,
@@ -362,5 +364,106 @@ describe("createSituationContextMiddleware", () => {
     const afterFirst = fetches;
     for (let i = 0; i < 5; i++) await capture(middleware);
     expect(fetches).toBe(afterFirst);
+  });
+});
+
+describe("formatBudgetNote", () => {
+  const eighty =
+    "About 80% of the spending limit for your model calls is used.";
+  const ninetyFive =
+    "About 95% of the spending limit for your model calls is used. Model calls will stop soon.";
+
+  it.each([
+    [0, undefined],
+    [79, undefined],
+    [79.99, undefined],
+    [80, eighty],
+    [94.9, eighty],
+    [95, ninetyFive],
+    [100, ninetyFive],
+  ])("at %s percent", (usedPercent, note) => {
+    expect(formatBudgetNote({ usedPercent })).toBe(note);
+  });
+
+  it("names the reset date in UTC", () => {
+    expect(
+      formatBudgetNote({ usedPercent: 83, resetsAt: "2027-01-01T00:00:00.000Z" }),
+    ).toBe(`${eighty} The limit resets on 1 January 2027.`);
+    expect(
+      formatBudgetNote({ usedPercent: 99, resetsAt: "2026-12-31T23:00:00-02:00" }),
+    ).toBe(`${ninetyFive} The limit resets on 1 January 2027.`);
+  });
+});
+
+describe("the budget note", () => {
+  function setup() {
+    let usedPercent: number | undefined;
+    const middleware = createSituationContextMiddleware({
+      cache: {
+        get: async () =>
+          usedPercent === undefined ? {} : { budget: { usedPercent } },
+      },
+    });
+    const messages: BaseMessage[] = [];
+    let state: { messages: BaseMessage[]; hostNotes?: any } = { messages };
+    let n = 0;
+    return async (percent: number | undefined) => {
+      usedPercent = percent;
+      messages.push(new HumanMessage({ content: `m${n}`, id: `h${n++}` }));
+      const sent = await sendThrough(middleware, {
+        ...state,
+        messages: [...messages],
+      });
+      state = sent.state;
+      return sent.messages
+        .filter((m) => m.text.includes('kind="budget"'))
+        .map((m) => m.text.split("\n")[2]);
+    };
+  }
+
+  it("is added once per mark, and says once when there is room again", async () => {
+    const turn = setup();
+    expect(await turn(50)).toEqual([]);
+    const first = await turn(81);
+    expect(first).toHaveLength(1);
+    expect(await turn(92)).toEqual(first);
+    expect(await turn(96)).toHaveLength(2);
+    expect(await turn(undefined)).toHaveLength(2);
+    const after = await turn(10);
+    expect(after).toHaveLength(3);
+    expect(after[2]).toBe(BUDGET_ROOM_AGAIN_NOTE);
+    expect(await turn(12)).toEqual(after);
+  });
+
+  it("is recorded beside a situation note on the same message", async () => {
+    const middleware = createSituationContextMiddleware({
+      cache: {
+        get: async () => ({ upstreams: [], budget: { usedPercent: 80 } }),
+      },
+    });
+    const sent = await capture(middleware);
+    expect(sent.map((m) => /kind="(\w+)"/.exec(m.text)?.[1])).toEqual([
+      undefined,
+      "situation",
+      "budget",
+    ]);
+  });
+
+  it("comes from the one status read", async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      const body = url.endsWith("/status")
+        ? { node: { budget: { usedPercent: 97 } } }
+        : { upstreams: [] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    const middleware = createSituationContextMiddleware({
+      env: { SIA_DAEMON_URL: "http://127.0.0.1:9", SIA_DAEMON_TOKEN: "tok" },
+      fetchImpl,
+    });
+    const sent = await capture(middleware);
+    expect(sent.at(-1)!.text).toContain("About 95%");
+    expect(urls.filter((u) => u.endsWith("/status"))).toHaveLength(1);
   });
 });

@@ -43,6 +43,7 @@ import {
 import type { StoredEntityShape } from "../vendor/svc-rpc/graph-memory/entity-shape.js";
 import { getMemoryAdapter } from "../tools/memory-adapter.js";
 import { getConfig } from "../config/index.js";
+import { isFinalReplyMessage } from "./final-reply.js";
 import { HOST_CONTEXT_TAG } from "../utils/host-context.js";
 import { describeAttachedFiles } from "../utils/attached-files.js";
 
@@ -1739,6 +1740,12 @@ export function createKnowledgeFormationMiddleware(
       const messages = state.messages;
       if (!messages || messages.length < 3) {
         // Skip trivial conversations
+        return;
+      }
+      // A run cut off by a spend refusal: the model calls made here would be
+      // refused too, and a failed evaluation would be recorded as a failed
+      // task.
+      if (isFinalReplyMessage(messages.at(-1))) {
         return;
       }
       const runMessages = messagesOfRun(messages, runStart);
