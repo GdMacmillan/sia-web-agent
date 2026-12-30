@@ -75,16 +75,29 @@ error ends the run, so a host can tell the person why:
 
 | `reason` | Provider | Meaning |
 |---|---|---|
-| `key_limit` (or the router's own `*_limit`, e.g. `daily_limit`) | `openrouter` | HTTP 429 whose error metadata names a limit: the key's spend cap is reached. |
+| `key_limit` | `openrouter` | HTTP 402 or 403 whose error metadata has `limit_source: "openrouter_key_limit"`: the key's own limit is reached, or cannot cover the request. |
+| `credits` | `openrouter` | HTTP 402 or 403 with `limit_source: "openrouter_credits"`: the account's balance cannot cover the request. |
+| `budget_limit` | `openrouter` | HTTP 402 or 403 with `limit_source: "openrouter_guardrail_budget"` or `"openrouter_workspace_budget"`: a budget an administrator set is reached. |
 | `anthropic_credit` | `anthropic` | The organization's credit balance is too low (HTTP 400 or 402). |
 | `anthropic_spend_limit` | `anthropic` | A spend limit set on the organization or workspace is reached. |
 | `anthropic_key_invalid` | `anthropic` | HTTP 401 `authentication_error` or 403 `permission_error`: the key is wrong, revoked, or not allowed this call. |
 | `anthropic_workspace` | `anthropic` | The key needs `ANTHROPIC_WORKSPACE_ID`, or the one given is malformed or unknown. |
 | `anthropic_key_missing` | `anthropic` | HTTP 404 with no Anthropic error body: the base URL answered without reaching the API, e.g. a gateway holding no key. |
 
-A rate limit (429) or an overload (529) is not one of these: the agent
-retries it with backoff. A new reason may be added; a host that does not know
-one should still say the run stopped.
+A rate limit (429) or an overload (529) is not one of these, and neither is
+OpenRouter's `openrouter_in_flight_budget`, which clears by itself, or a 402
+or 403 that names no limit. They keep their ordinary error handling. A new
+reason may be added; a host that does not know one should still say the run
+stopped.
+
+`data.finalReply` (optional boolean) is `true` when the run did **not** fail:
+the agent got a final reply from the host (§3.10) and the run ended normally,
+with that reply as its last message. A host should then show the reason
+beside the reply, not as a failure. Without it, the error ends the run.
+
+One run can stream the event more than once: a sub-agent's refused call
+reports its own, and the run goes on to the main agent's next call. The last
+event of a run is the one that says how it ended.
 
 ### 1.2 Identity
 
@@ -546,7 +559,7 @@ GET {SIA_DAEMON_URL}/status
 ```
 
 The agent looks only at `node.components.components[]`, one entry per
-component, and at `node.agentSource`:
+component, at `node.agentSource` and at `node.budget`:
 
 ```json
 {
@@ -587,6 +600,7 @@ The agent reports it to the model when it changes, as a `situation` context
 message (`COMPONENTS.md` §6), together with the upstream listing of §3.7 —
 both are cached for a minute, read at most once at a time, and never delay
 a model call by more than a second.
+
 `lastOutcome.result` is `activated`, `reverted`, `failed` or `removed`;
 `error` is the reason when it is not `activated`. `removed` means the host
 took a version that was live and removed it from the machine — `active`
@@ -600,6 +614,21 @@ starts and at most once a minute during turns, only while a version of this
 agent's is unsettled — plus one extra read at boot to catch a `removed`
 verdict for a version that was already settled `converged` (see
 `COMPONENTS.md` §6).
+
+```json
+"budget": { "usedPercent": 83.4, "resetsAt": "2027-01-01T00:00:00.000Z" }
+```
+
+`budget` (optional) is how much of the spending limit for the agent's model
+calls is used. `usedPercent` is a number from 0 to 100. `resetsAt` (optional,
+ISO 8601 with a time zone) is when the limit resets; leave it out when it
+never does. A missing or malformed `budget` means "not known", and the agent
+says nothing. From 80 the agent tells the model, in a `budget` context
+message, that about 80% is used, and from 95 that about 95% is used and model
+calls will stop soon, each with the reset date (UTC) when there is one. The
+text depends only on the mark crossed. If the figure falls back under 80 in a
+conversation that was told, the agent says once that the limit has room
+again. It is read with `agentSource`, on the same request and schedule.
 
 ### 3.6 Component outcome (host → agent, optional)
 
@@ -746,6 +775,55 @@ offer log reading yet and needs an update. Any other failure, a missing
 host token or workspace id included, also comes back to the model as a
 plain sentence and never as an exception.
 
+### 3.10 Final reply (agent → host, optional)
+
+When a model call of the main agent is refused for money (`cap_exhausted`
+reason `key_limit`, `credits`, `budget_limit`, `anthropic_credit` or
+`anthropic_spend_limit`) and the run has already produced at least one reply
+since the newest message from a person, the agent cannot call its model to
+say where it got to. It asks the host for that one message, over the same RPC
+endpoint as §3: service `final-reply`, version `v1`, verb `create`, a deadline
+90 s ahead, a fixed placeholder `schemaHash` and no `verbHash`.
+
+```json
+{ "reason": "key_limit",
+  "messages": [
+    { "role": "system", "content": "…" },
+    { "role": "user", "content": "…" },
+    { "role": "assistant", "content": "…" },
+    { "role": "user", "content": "…" }
+  ] }
+```
+
+`messages` is a plain-text copy of the conversation. It starts with one
+`system` message, written for this purpose, that asks for the assistant's last
+message; neither the agent's own system prompt nor any tool definition is in
+it. Tool calls appear as short lines in `assistant` messages (arguments cut to
+about 500 characters), tool results as text in `user` messages (cut to about
+2,000), and anything that is not text as a placeholder such as `[image]`.
+Neighbouring messages of one role are merged, and the list ends with a `user`
+message asking for the reply. The agent sends at most 400 messages and 180,000
+characters of content, dropping the oldest first; a host may refuse more.
+
+The reply payload is:
+
+```json
+{ "text": "<the final message>" }
+```
+
+The agent then ends the run with `text` as an assistant message with no tool
+calls, and streams `cap_exhausted` with `data.finalReply: true`. Anything else
+means there is no final reply: an error envelope, a non-200 status (a host
+that does not offer the service answers 403, "service not allowed"), the
+deadline, or a `text` that is missing, not a string or blank. The agent also
+asks nothing without a host token or workspace id. It then streams
+`cap_exhausted` and ends the run with the provider's error. It asks at most
+once per run.
+
+A sub-agent never asks. When a sub-agent's call is refused for money, the
+`task` call returns an error result saying so, and the main agent's next model
+call follows the rules above.
+
 ---
 
 ## 4. Security
@@ -859,6 +937,9 @@ What the host has to know:
 ## 8. Agent-side pointers
 
 - Per-run tool exclusion: `src/middleware/run-tool-exclusion.ts`.
+- Spend refusals and the final reply: `src/middleware/cap-exhaustion.ts`,
+  `src/middleware/final-reply.ts`; the classifier is in
+  `src/utils/provider-errors.ts`.
 
 - Middleware: `src/middleware/usage-events.ts` —
   `createUsageEventsMiddleware`.

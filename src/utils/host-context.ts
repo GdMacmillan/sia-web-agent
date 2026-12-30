@@ -42,6 +42,9 @@ export type HostContextSource = "host" | "memory" | "server";
  *   something new.
  * - `tools`: which tools the host turned off for this run, or that none is
  *   off any more. Kept in its place like the date.
+ * - `budget`: that the spending limit for the agent's model calls is nearly
+ *   used, as the host reports it, or that it has room again. Kept in its
+ *   place like the date.
  * - `file`: a file `read_file` named that has to be looked at rather than
  *   read (an image, a scanned PDF), attached to the request after the tool
  *   results that named it, or the reason it could not be.
@@ -55,6 +58,7 @@ export type HostContextKind =
   | "memory"
   | "situation"
   | "tools"
+  | "budget"
   | "file"
   | "servers";
 

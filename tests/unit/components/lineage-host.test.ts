@@ -8,6 +8,7 @@ import {
   parseHostStatusView,
   readHostComponents,
   readHostStatus,
+  parseHostBudget,
 } from "../../../src/components/lineage-host.js";
 
 function respondingWith(body: unknown) {
@@ -114,6 +115,7 @@ describe("parseHostStatusView", () => {
         removed: [],
         truncated: 2,
       },
+      budget: null,
     });
   });
 
@@ -121,18 +123,20 @@ describe("parseHostStatusView", () => {
     expect(parseHostStatusView({ node: { agentSource: { modified: [] } } })).toEqual({
       components: null,
       agentSource: null,
+      budget: null,
     });
     expect(parseHostStatusView({ node: { components: { components: [] } } })).toEqual({
       components: [],
       agentSource: null,
+      budget: null,
     });
-    expect(parseHostStatusView("nope")).toEqual({ components: null, agentSource: null });
+    expect(parseHostStatusView("nope")).toEqual({ components: null, agentSource: null, budget: null });
   });
 });
 
 describe("readHostStatus", () => {
   it("reads nothing reported on a failed request, a non-2xx or a non-JSON body", async () => {
-    const nothing = { components: null, agentSource: null };
+    const nothing = { components: null, agentSource: null, budget: null };
     const throwing = (async () => {
       throw new Error("down");
     }) as unknown as typeof fetch;
@@ -141,5 +145,41 @@ describe("readHostStatus", () => {
     await expect(readHostStatus(throwing, "http://h")).resolves.toEqual(nothing);
     await expect(readHostStatus(status500, "http://h")).resolves.toEqual(nothing);
     await expect(readHostStatus(notJson, "http://h")).resolves.toEqual(nothing);
+  });
+});
+
+describe("parseHostBudget", () => {
+  it("reads the two fields, the time being optional", () => {
+    const resetsAt = "2027-01-01T00:00:00.000Z";
+    expect(parseHostBudget({ usedPercent: 83.4, resetsAt, other: 1 })).toEqual({
+      usedPercent: 83.4,
+      resetsAt,
+    });
+    expect(parseHostBudget({ usedPercent: 0 })).toEqual({ usedPercent: 0 });
+  });
+
+  it.each([
+    undefined,
+    null,
+    [],
+    {},
+    { usedPercent: "83" },
+    { usedPercent: -1 },
+    { usedPercent: 101 },
+    { usedPercent: Number.NaN },
+    { usedPercent: 50, resetsAt: null },
+    { usedPercent: 50, resetsAt: "" },
+    { usedPercent: 50, resetsAt: "tomorrow" },
+    { usedPercent: 50, resetsAt: "2027-01-01" },
+    { usedPercent: 50, resetsAt: "2027-13-01T00:00:00Z" },
+  ])("reads %p as not known", (raw) => {
+    expect(parseHostBudget(raw)).toBeNull();
+  });
+
+  it("is read from node.budget", () => {
+    expect(
+      parseHostStatusView({ node: { budget: { usedPercent: 5 } } }).budget,
+    ).toEqual({ usedPercent: 5 });
+    expect(parseHostStatusView({ node: {} }).budget).toBeNull();
   });
 });

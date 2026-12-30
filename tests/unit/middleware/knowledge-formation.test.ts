@@ -22,6 +22,7 @@ import {
   createKnowledgeFormationMiddleware,
   normalizeTitle,
 } from "../../../src/middleware/knowledge-formation.js";
+import { finalReplyMessage } from "../../../src/middleware/final-reply.js";
 import {
   loadExtractionConfig,
   SENSITIVITY_PRESETS,
@@ -234,6 +235,15 @@ describe("Knowledge Formation Middleware", () => {
   });
 
   describe("afterAgent hook", () => {
+    it("calls no model after a run that ended with a final reply", async () => {
+      await runOnce(
+        createKnowledgeFormationMiddleware({ model: mockModel as any }),
+        [...TASK_MESSAGES, finalReplyMessage("I stopped.")],
+      );
+
+      expect(mockModel.invoke).not.toHaveBeenCalled();
+    });
+
     it("should skip when disabled", async () => {
       const middleware = createKnowledgeFormationMiddleware({
         model: mockModel as any,

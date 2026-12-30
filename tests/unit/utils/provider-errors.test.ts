@@ -9,7 +9,10 @@ import {
   isAnthropicSpendCap,
   isChatAnthropicModel,
   isChatOpenRouterModel,
+  classifyOpenRouterSpendError,
+  isSpendReason,
 } from "../../../src/utils/provider-errors.js";
+import { openRouterError } from "../helpers/openrouter-errors.js";
 import { ChatOpenRouter } from "@langchain/openrouter";
 import { fakeAnthropic } from "../helpers/fake-anthropic.js";
 import { anthropicError, textError } from "../helpers/anthropic-errors.js";
@@ -180,4 +183,114 @@ describe("isChatOpenRouterModel", () => {
     expect(isChatOpenRouterModel(fakeAnthropic().model)).toBe(false);
     expect(isChatOpenRouterModel(undefined)).toBe(false);
   });
+});
+
+describe("classifyOpenRouterSpendError", () => {
+  it.each([
+    [403, "openrouter_key_limit", "key_limit"],
+    [402, "openrouter_key_limit", "key_limit"],
+    [402, "openrouter_credits", "credits"],
+    [403, "openrouter_guardrail_budget", "budget_limit"],
+    [403, "openrouter_workspace_budget", "budget_limit"],
+  ])("reads HTTP %i %s as %s", (status, source, reason) => {
+    expect(classifyOpenRouterSpendError(openRouterError(status, source))).toBe(
+      reason,
+    );
+  });
+
+  it.each([
+    [429, "openrouter_key_limit"],
+    [402, "openrouter_in_flight_budget"],
+    [500, "openrouter_credits"],
+    [402, "something_new"],
+    [403, undefined],
+    [402, undefined],
+  ])("reads HTTP %i %s as no spend refusal", (status, source) => {
+    expect(
+      classifyOpenRouterSpendError(openRouterError(status, source)),
+    ).toBeUndefined();
+  });
+
+  it("finds the metadata where another client would put it", () => {
+    const metadata = { limit_source: "openrouter_credits" };
+    for (const error of [
+      { status: 402, error: { metadata } },
+      { status: 402, body: { error: { metadata } } },
+      { status: 402, body: JSON.stringify({ error: { metadata } }) },
+    ]) {
+      expect(classifyOpenRouterSpendError(error)).toBe("credits");
+    }
+  });
+
+  it("reads nothing from a message alone, or from a non-error", () => {
+    expect(
+      classifyOpenRouterSpendError(
+        Object.assign(new Error("spend limit reached"), { statusCode: 403 }),
+      ),
+    ).toBeUndefined();
+    expect(classifyOpenRouterSpendError({ status: 402, body: "{" })).toBeUndefined();
+    expect(classifyOpenRouterSpendError(undefined)).toBeUndefined();
+  });
+});
+
+describe("isSpendReason", () => {
+  it.each([
+    "key_limit",
+    "credits",
+    "budget_limit",
+    "anthropic_credit",
+    "anthropic_spend_limit",
+  ])("counts %s", (reason) => {
+    expect(isSpendReason(reason)).toBe(true);
+  });
+
+  it.each([
+    "anthropic_key_invalid",
+    "anthropic_workspace",
+    "anthropic_key_missing",
+  ])("does not count %s", (reason) => {
+    expect(isSpendReason(reason)).toBe(false);
+  });
+});
+
+describe("the errors ChatOpenRouter raises", () => {
+  it.each([
+    [403, "openrouter_key_limit", "key_limit", false],
+    [403, "openrouter_key_limit", "key_limit", true],
+    [402, "openrouter_credits", "credits", false],
+    [402, "openrouter_credits", "credits", true],
+    [429, "openrouter_key_limit", undefined, false],
+  ])(
+    "classify from an HTTP %i %s response (%s, streaming %s)",
+    async (status, source, reason, streaming) => {
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message: "refused",
+              code: status,
+              metadata: { limit_source: source },
+            },
+          }),
+          { status },
+        )) as typeof fetch;
+      try {
+        const model = new ChatOpenRouter({
+          model: "example/model",
+          apiKey: "test-key",
+          maxRetries: 0,
+          streaming,
+        });
+        const error = await model.invoke("hi").then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+        expect(error).toBeDefined();
+        expect(classifyOpenRouterSpendError(error)).toBe(reason);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    },
+  );
 });

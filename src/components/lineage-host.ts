@@ -1,8 +1,9 @@
 /**
  * The one read the agent makes of the host's `GET /status`: the component
- * store it reports (for the lineage reconciler) and the drift of the
- * agent's own source tree against what the host staged (for the situation
- * context). See `docs/HOST_CONTRACT.md` §3.5.
+ * store it reports (for the lineage reconciler), the drift of the agent's
+ * own source tree against what the host staged, and how much of the spending
+ * limit is used (both for the situation context). See
+ * `docs/HOST_CONTRACT.md` §3.5.
  *
  * `null` means the host reported no component store at all — an older
  * daemon, or a request that failed — and the caller must not decide
@@ -139,18 +140,54 @@ export function parseHostAgentSource(raw: unknown): HostAgentSourceView | null {
   };
 }
 
+/** How much of the spending limit for the agent's model calls is used. */
+export interface HostBudgetView {
+  /** 0 to 100. */
+  usedPercent: number;
+  /** ISO time the limit resets; absent when it never does. */
+  resetsAt?: string;
+}
+
+const ISO_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** Rebuild the budget report; `null` when any part of it is malformed. */
+export function parseHostBudget(raw: unknown): HostBudgetView | null {
+  const record = asRecord(raw);
+  if (!record) {
+    return null;
+  }
+  const { usedPercent, resetsAt } = record;
+  // Written so that NaN fails too.
+  if (typeof usedPercent !== "number" || !(usedPercent >= 0 && usedPercent <= 100)) {
+    return null;
+  }
+  if (resetsAt === undefined) {
+    return { usedPercent };
+  }
+  if (
+    typeof resetsAt !== "string" ||
+    !ISO_TIME.test(resetsAt) ||
+    Number.isNaN(Date.parse(resetsAt))
+  ) {
+    return null;
+  }
+  return { usedPercent, resetsAt };
+}
+
 /** Reduce a `/status` body to the component store, or `null` when it has none. */
 export function parseHostStatus(body: unknown): HostComponentView[] | null {
   return parseHostStatusView(body).components;
 }
 
-/** Everything the agent reads from one `/status` body. Each half is `null` when absent. */
+/** Everything the agent reads from one `/status` body. Each part is `null` when absent. */
 export interface HostStatusView {
   components: HostComponentView[] | null;
   agentSource: HostAgentSourceView | null;
+  budget: HostBudgetView | null;
 }
 
-/** Reduce a `/status` body to both halves the agent reads. */
+/** Reduce a `/status` body to the parts the agent reads. */
 export function parseHostStatusView(body: unknown): HostStatusView {
   const root = asRecord(body);
   const node = root ? asRecord(root.node) : undefined;
@@ -164,6 +201,7 @@ export function parseHostStatusView(body: unknown): HostStatusView {
   return {
     components,
     agentSource: node ? parseHostAgentSource(node.agentSource) : null,
+    budget: node ? parseHostBudget(node.budget) : null,
   };
 }
 
@@ -183,10 +221,14 @@ export async function readHostComponents(
   return (await readHostStatus(fetchImpl, daemonUrl, daemonToken, timeoutMs)).components;
 }
 
-const NOTHING_REPORTED: HostStatusView = { components: null, agentSource: null };
+const NOTHING_REPORTED: HostStatusView = {
+  components: null,
+  agentSource: null,
+  budget: null,
+};
 
 /**
- * Read the host's `/status` once and return both halves. Same failure
+ * Read the host's `/status` once and return every part. Same failure
  * rules as {@link readHostComponents}: never throws, and anything that
  * goes wrong reads as nothing reported.
  */

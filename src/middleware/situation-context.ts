@@ -3,9 +3,10 @@
  *
  * Tells the model what the host currently reports about its own process
  * — whether its source tree has drifted from the version the host staged,
- * and which upstreams the host offers its components — as a tagged context
- * message in the conversation. These facts change while the process runs, so
- * they never go in the byte-stable system prompt.
+ * which upstreams the host offers its components, and whether the spending
+ * limit for its model calls is nearly used — as tagged context messages in
+ * the conversation. These facts change while the process runs, so they never
+ * go in the byte-stable system prompt.
  *
  * The report is a note (see `utils/host-notes.ts`): it is sent after the
  * latest message when it is first known, stays in that place on every later
@@ -13,13 +14,17 @@
  * For that reason it carries nothing that changes by itself, such as the time
  * of the check. The conversation in graph state is never changed.
  *
+ * The spending limit is a note of its own kind (`budget`), recorded and put
+ * back the same way. Its text depends only on which mark was crossed, so it
+ * does not change with every percent.
+ *
  * The facts are read in the background and reused: a warm cache costs a
  * request nothing, a stale one is served while it refreshes, and only the
  * very first request of the process waits for a read, and then for at most
  * `firstWaitMs`. A fact the host has not reported is left out, and so is one
  * whose reads have been failing for longer than `keepLastGoodMs` (an idle
- * process keeps its last value: nothing has failed). When neither fact is
- * known nothing is added, and an earlier note stands. Nothing here throws
+ * process keeps its last value: nothing has failed). When a note's facts are
+ * not known nothing is added, and an earlier note stands. Nothing here throws
  * into the model call.
  */
 
@@ -36,6 +41,7 @@ import { resolveHostEndpoint } from "../utils/host-fetch.js";
 import {
   readHostStatus,
   type HostAgentSourceView,
+  type HostBudgetView,
 } from "../components/lineage-host.js";
 import {
   createComponentHost,
@@ -47,10 +53,76 @@ export const SITUATION_CONTEXT_MIDDLEWARE_NAME = "situationContextMiddleware";
 /** The most paths of one kind named in the drift line. */
 export const SITUATION_PATHS_PER_KIND = 10;
 
-/** What the host reports right now. Each half is `undefined` when unknown. */
+/** What the host reports right now. Each fact is `undefined` when unknown. */
 export interface SituationFacts {
   agentSource?: HostAgentSourceView;
   upstreams?: HostUpstream[];
+  budget?: HostBudgetView;
+}
+
+/** From this share of the spending limit on, the model is told. */
+export const BUDGET_NOTICE_PERCENT = 80;
+/** From this share on, it is also told that model calls will stop soon. */
+export const BUDGET_LAST_PERCENT = 95;
+
+export const BUDGET_ROOM_AGAIN_NOTE =
+  "The spending limit for your model calls has room again.";
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** The note for a budget at or over a mark, or `undefined` below them. */
+export function formatBudgetNote(budget: HostBudgetView): string | undefined {
+  const { usedPercent, resetsAt } = budget;
+  if (usedPercent < BUDGET_NOTICE_PERCENT) {
+    return undefined;
+  }
+  const last = usedPercent >= BUDGET_LAST_PERCENT;
+  const mark = last ? BUDGET_LAST_PERCENT : BUDGET_NOTICE_PERCENT;
+  const sentences = [
+    `About ${mark}% of the spending limit for your model calls is used.`,
+  ];
+  if (last) {
+    sentences.push("Model calls will stop soon.");
+  }
+  if (resetsAt) {
+    const date = new Date(resetsAt);
+    sentences.push(
+      `The limit resets on ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}.`,
+    );
+  }
+  return sentences.join(" ");
+}
+
+/**
+ * The budget note to record, if any: the mark's note, or, below the marks,
+ * that there is room again when the thread was told otherwise.
+ */
+function budgetNoteBody(
+  budget: HostBudgetView | undefined,
+  state: HostNotesState,
+): string | undefined {
+  if (!budget) {
+    return undefined;
+  }
+  const note = formatBudgetNote(budget);
+  if (note) {
+    return note;
+  }
+  const told = (state.hostNotes ?? []).some((entry) => entry.kind === "budget");
+  return told ? BUDGET_ROOM_AGAIN_NOTE : undefined;
 }
 
 function pathList(kind: string, paths: string[]): string | undefined {
@@ -123,8 +195,15 @@ export function situationContextMessage(body: string): HumanMessage {
   return new HumanMessage({ content: wrapHostContext({ source: "host", kind: "situation" }, body) });
 }
 
+/** A budget note as the tagged message the model is sent. */
+export function budgetContextMessage(body: string): HumanMessage {
+  return new HumanMessage({
+    content: wrapHostContext({ source: "host", kind: "budget" }, body),
+  });
+}
+
 export interface SituationCacheOptions {
-  /** One read of both facts. May reject; a rejection reads as nothing known. */
+  /** One read of every fact. May reject; a rejection reads as nothing known. */
   read: () => Promise<SituationFacts>;
   /** How long a read is reused before the next one starts. */
   ttlMs?: number;
@@ -170,6 +249,7 @@ export function createSituationCache(opts: SituationCacheOptions): SituationCach
 
   let agentSource: { value: HostAgentSourceView; at: number } | undefined;
   let upstreams: { value: HostUpstream[]; at: number } | undefined;
+  let budget: { value: HostBudgetView; at: number } | undefined;
   let lastAttemptAt: number | undefined;
   let inflight: Promise<void> | undefined;
   // The one bounded wait of the process: started by the first call, shared
@@ -187,12 +267,15 @@ export function createSituationCache(opts: SituationCacheOptions): SituationCach
         else if (agentSource && at - agentSource.at > keepMs) agentSource = undefined;
         if (facts.upstreams) upstreams = { value: facts.upstreams, at };
         else if (upstreams && at - upstreams.at > keepMs) upstreams = undefined;
+        if (facts.budget) budget = { value: facts.budget, at };
+        else if (budget && at - budget.at > keepMs) budget = undefined;
       } catch {
         // Nothing known from this read: each last good value stands until
         // reads have failed to renew it for longer than the keep window.
         const at = now();
         if (agentSource && at - agentSource.at > keepMs) agentSource = undefined;
         if (upstreams && at - upstreams.at > keepMs) upstreams = undefined;
+        if (budget && at - budget.at > keepMs) budget = undefined;
       } finally {
         inflight = undefined;
       }
@@ -204,6 +287,7 @@ export function createSituationCache(opts: SituationCacheOptions): SituationCach
   const current = (): SituationFacts => ({
     ...(agentSource ? { agentSource: agentSource.value } : {}),
     ...(upstreams ? { upstreams: upstreams.value.map((u) => ({ ...u })) } : {}),
+    ...(budget ? { budget: { ...budget.value } } : {}),
   });
 
   return {
@@ -244,7 +328,7 @@ export interface SituationContextMiddlewareOptions {
   readTimeoutMs?: number;
 }
 
-/** Read both facts from the host the process was spawned with. */
+/** Read every fact from the host the process was spawned with. */
 function hostSituationReader(
   opts: SituationContextMiddlewareOptions,
 ): () => Promise<SituationFacts> {
@@ -267,6 +351,7 @@ function hostSituationReader(
     return {
       ...(status.agentSource ? { agentSource: status.agentSource } : {}),
       ...(offered ? { upstreams: offered } : {}),
+      ...(status.budget ? { budget: status.budget } : {}),
     };
   };
 }
@@ -285,24 +370,37 @@ export function createSituationContextMiddleware(
     name: SITUATION_CONTEXT_MIDDLEWARE_NAME,
     stateSchema: HostNotesStateSchema,
     beforeModel: async (state) => {
-      let body: string | undefined;
+      let facts: SituationFacts = {};
       try {
-        body = formatSituation(await cacheOf().get());
+        facts = await cacheOf().get();
       } catch {
-        body = undefined;
+        // Nothing known.
       }
-      if (!body) return undefined;
-      const hostNotes = recordHostNote(
-        state as unknown as HostNotesState,
-        "situation",
-        body,
-      );
-      return hostNotes ? { hostNotes } : undefined;
+      let current = state as unknown as HostNotesState;
+      let written: HostNotesState["hostNotes"];
+      for (const [kind, body] of [
+        ["situation", formatSituation(facts)],
+        ["budget", budgetNoteBody(facts.budget, current)],
+      ] as const) {
+        if (!body) continue;
+        const hostNotes = recordHostNote(current, kind, body);
+        if (!hostNotes) continue;
+        written = hostNotes;
+        current = { ...current, hostNotes };
+      }
+      return written ? { hostNotes: written } : undefined;
     },
     wrapModelCall: async (request, handler) => {
       const { hostNotes } = (request.state ?? {}) as Partial<HostNotesState>;
+      // Budget first: the situation note then lands above it when both
+      // follow the same message.
       const messages = insertHostNotes(
-        request.messages,
+        insertHostNotes(
+          request.messages,
+          hostNotes,
+          "budget",
+          budgetContextMessage,
+        ),
         hostNotes,
         "situation",
         situationContextMessage,

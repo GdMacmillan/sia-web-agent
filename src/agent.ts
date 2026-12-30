@@ -398,11 +398,16 @@ export async function createDeepAgent<
     resolveModelEndpoint(llmConfig, "memory"),
   )) as unknown as BaseLanguageModel;
 
-  // Surface a provider's "this key can't spend" errors (an OpenRouter key or
-  // spend limit, an Anthropic key out of credit, invalid or missing) as a
-  // `cap_exhausted` event so the host can say why the run stopped. Re-throws
-  // the original error so retry / abort paths still see it.
-  const capExhaustionMiddleware = createCapExhaustionMiddleware();
+  // Surface a provider's "this key can't spend" errors (an OpenRouter key,
+  // credit or budget limit, an Anthropic key out of credit, invalid or
+  // missing) as a `cap_exhausted` event so the host can say why the run
+  // stopped. Re-throws the original error so retry / abort paths still see
+  // it. On the main stack only, a spend refusal part-way through a run first
+  // asks the host for one final reply and ends the run with it.
+  const capExhaustionMiddleware = createCapExhaustionMiddleware({
+    finalReply: true,
+  });
+  const subagentCapExhaustionMiddleware = createCapExhaustionMiddleware();
 
   // Create auto-continue middleware (shared between main agent and sub-agents)
   // Retries transient LLM errors with exponential backoff before cost tracking sees them
@@ -431,7 +436,7 @@ export async function createDeepAgent<
   const coreBeforeSubagents: AgentMiddleware[] = [
     // Retry transient LLM errors (first so retries are invisible to cost tracking)
     autoContinueMiddleware,
-    // Detect OR cap exhaustion (429+key_limit) and dispatch cap_exhausted
+    // Detect a key that cannot spend and dispatch cap_exhausted
     capExhaustionMiddleware,
     // Emit raw token-usage events to the host (the agent reports tokens, not cost)
     usageEventsMiddleware,
@@ -501,8 +506,8 @@ export async function createDeepAgent<
   const subagentCoreMiddleware: AgentMiddleware[] = [
     // Subagent middleware: Retry transient LLM errors before cost tracking
     autoContinueMiddleware,
-    // Subagent middleware: Detect OR cap exhaustion
-    capExhaustionMiddleware,
+    // Subagent middleware: Detect a key that cannot spend
+    subagentCapExhaustionMiddleware,
     // Subagent middleware: Emit raw token-usage events to the host
     usageEventsMiddleware,
     // Subagent middleware: Todo list management

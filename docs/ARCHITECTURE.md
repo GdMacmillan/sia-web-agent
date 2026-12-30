@@ -75,7 +75,7 @@ the source of truth; the order matters.
 | # | Middleware | What it does |
 |---|---|---|
 | 1 | `autoContinueMiddleware` | Retries transient LLM errors (429, 5xx, Anthropic's 529 overload) with exponential backoff before anything else sees them. A key that cannot spend is not retried. |
-| 2 | `capExhaustionMiddleware` | Detects a key that cannot spend (OpenRouter `429 + key_limit`; on a native Anthropic model, no credit, a spend limit, a bad key, a missing workspace or no key) and dispatches a `cap_exhausted` event so a host UI can surface it ([reasons](./HOST_CONTRACT.md#why-a-run-stopped-cap_exhausted)). Re-throws so retry / abort paths still see the original error. |
+| 2 | `capExhaustionMiddleware` | Detects a key that cannot spend (on OpenRouter, a 402 or 403 naming the key, credit or budget limit; on a native Anthropic model, no credit, a spend limit, a bad key, a missing workspace or no key) and dispatches a `cap_exhausted` event so a host UI can surface it ([reasons](./HOST_CONTRACT.md#why-a-run-stopped-cap_exhausted)). Re-throws so retry / abort paths still see the original error. On the main stack, a spend refusal part-way through a run first asks the host for a [final reply](./HOST_CONTRACT.md#310-final-reply-agent--host-optional) and ends the run with it; knowledge formation then skips that run. |
 | 3 | `usageEventsMiddleware` | Posts raw token usage to the host's `SIAD_EVENTS_URL` after every LLM call. No-ops when env unset. See [`HOST_CONTRACT.md`](./HOST_CONTRACT.md). |
 | 4 | `todoListMiddleware()` | LangChain built-in. Provides `write_todos` / `update_todo_status` tools for structured task tracking. |
 | 5 | `createFilesystemMiddleware` | Provides `ls` / `read_file` / `write_file` / `edit_file` / `glob` / `grep` tools backed by the configured `BackendProtocol`. |
@@ -126,6 +126,7 @@ supplied the text before the text itself:
 | `host` | `briefing` | A system-role message the host wrote into the history (a chat-room briefing, say). | Where it sits in the history. |
 | `host` | `file` | A file `read_file` named that has to be looked at rather than read (an image, a scanned PDF): one line per file, followed in the same message by the file itself, or the reason it could not be shown (`src/middleware/file-view.ts`). | Right after the tool results that named it, in the turn that read it. |
 | `host` | `situation` | What the host currently reports about this process: source drift against the staged version, the upstreams it offers components (`src/middleware/situation-context.ts`, cached stale-while-revalidate). | After the latest message when it is first known, and there on every later request. Sent again further down only when it says something new. |
+| `host` | `budget` | That about 80% or 95% of the spending limit for the agent's model calls is used, or that it has room again (`src/middleware/situation-context.ts`, from the same status read, `HOST_CONTRACT.md` §3.5). | Like `situation`. Its text changes only when a mark is crossed or the reset date changes. |
 | `host` | `tools` | Which tools the host turned off for this run (`src/middleware/run-tool-exclusion.ts`, `HOST_CONTRACT.md` §7), or that none is off any more. | Like `situation`. Never sent on a thread where nothing was ever turned off. |
 | `host` | `date` | `Today's date: YYYY-MM-DD`, local time, and that a later date note replaces it. | After the latest message when it is first needed, and there on every later request. A new day adds another further down. |
 | `memory` | `memory` | Related graph-memory entries attached to a search-type tool result. | Appended to that tool result. |
@@ -142,7 +143,7 @@ checkpointed with it.
 
 A request starts with the whole of the one before it, which both a
 provider's prompt cache and Claude's check on earlier thinking blocks depend
-on. That is why the `date`, `situation` and `tools` notes stay where they were first
+on. That is why the `date`, `situation`, `budget` and `tools` notes stay where they were first
 sent: each is recorded in the state field `hostNotes` against the message it
 followed (`src/utils/host-notes.ts`), and put back there every time. When
 summarization takes that message away, the note is sent again. Context added
