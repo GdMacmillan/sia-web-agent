@@ -13,6 +13,8 @@
  * - Native exit-code reporting
  * - Timeout via AbortController (default 2min, clamp 1s–10min); a timed-out
  *   command returns the output it had produced
+ * - A foreground command ends, with everything it started, when the run it
+ *   belongs to is stopped; a background job is left running
  * - Output clipped to 30KB, keeping the start and the end
  * - `run_in_background` for commands that outlast the timeout (see
  *   bash-jobs.ts); `bash_output` and `bash_kill` read and stop them
@@ -33,6 +35,7 @@ import {
   threadIdFrom,
   truthy,
 } from "./bash-jobs.js";
+import { runStopSignal } from "../utils/run-signal.js";
 
 /** Default command timeout (2 minutes). */
 const DEFAULT_TIMEOUT_MS = 120000;
@@ -57,23 +60,37 @@ function combineOutput(stdout: string, stderr: string): string {
  * non-zero), a timeout message if the command exceeds `timeoutMs`, or an error
  * message if the shell fails to start — the last case resolves immediately
  * rather than hanging.
+ *
+ * When `stopSignal` aborts, the command and everything it started are ended
+ * the way a timeout ends them, and the output so far is returned. A command
+ * is not started at all under a signal that has already aborted.
  */
 function runCommand(
   command: string,
   timeoutMs: number,
   cwd: string,
+  stopSignal?: AbortSignal,
 ): Promise<string> {
   return new Promise((resolve) => {
+    if (stopSignal?.aborted) {
+      resolve(
+        "Command stopped: the run was stopped before the command started.",
+      );
+      return;
+    }
+
     const controller = new AbortController();
     let stdout = "";
     let stderr = "";
     let settled = false;
     let timedOut = false;
+    let stopped = false;
 
     const finish = (result: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      stopSignal?.removeEventListener("abort", onStop);
       resolve(result);
     };
 
@@ -110,6 +127,15 @@ function runCommand(
     }, timeoutMs);
     timer.unref?.();
 
+    // The run was stopped: end the command exactly as a timeout does.
+    const onStop = () => {
+      if (settled) return;
+      stopped = true;
+      controller.abort();
+      killProcessTree(child);
+    };
+    stopSignal?.addEventListener("abort", onStop, { once: true });
+
     // A decoding stream keeps a multi-byte character that arrives split
     // across two chunks whole.
     child.stdout?.setEncoding("utf8");
@@ -127,8 +153,16 @@ function runCommand(
       `Command timed out after ${timeoutMs}ms\n\nOutput before the timeout:\n${
         clipOutput(combineOutput(stdout, stderr)) || "(no output)"
       }`;
+    const stoppedResult = () =>
+      `Command stopped: the run was stopped before the command finished\n\nOutput before the stop:\n${
+        clipOutput(combineOutput(stdout, stderr)) || "(no output)"
+      }`;
 
     child.on("error", (error: NodeJS.ErrnoException) => {
+      if (stopped) {
+        finish(stoppedResult());
+        return;
+      }
       if (timedOut) {
         finish(timeoutResult());
         return;
@@ -138,6 +172,10 @@ function runCommand(
     });
 
     child.on("close", (code, signal) => {
+      if (stopped) {
+        finish(stoppedResult());
+        return;
+      }
       if (timedOut) {
         finish(timeoutResult());
         return;
@@ -242,7 +280,12 @@ Temp directory (writable; put scratch files here, not in /tmp): ${tempDir}`,
         );
 
         // Output is clipped (start and end kept) inside runCommand.
-        return await runCommand(command, effectiveTimeout, projectRoot);
+        return await runCommand(
+          command,
+          effectiveTimeout,
+          projectRoot,
+          runStopSignal(config),
+        );
       } catch (error: any) {
         return `Error executing bash command: ${error.message}`;
       }

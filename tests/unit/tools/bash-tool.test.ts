@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import { toJsonSchema } from "@langchain/core/utils/json_schema";
 import { createBashTool } from "../../../src/tools/bash-tool.js";
+import {
+  createBashKillTool,
+  createBashOutputTool,
+} from "../../../src/tools/bash-jobs.js";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -189,6 +193,141 @@ describe("Bash Tool (one-shot execution)", () => {
         }
       },
       5000,
+    );
+  });
+
+  // A run can be stopped while a command is going. The run's signal reaches
+  // the tool in its config.
+  describe("A stopped run", () => {
+    const posix = process.platform === "win32" ? it.skip : it;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const isAlive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const run = (args: Record<string, unknown>, config: unknown) =>
+      (bashTool as any).func(args, undefined, config) as Promise<string>;
+
+    it("ends the command and returns what it had printed", async () => {
+      const stopped = new AbortController();
+      const start = Date.now();
+      const pending = run(
+        { command: "echo started && sleep 30" },
+        { signal: stopped.signal },
+      );
+      await sleep(400);
+
+      stopped.abort();
+      const result = await pending;
+
+      expect(result).toContain("Command stopped");
+      expect(result).toContain("started");
+      expect(result).not.toContain("timed out");
+      // Nowhere near the 30s sleep or the 2min default timeout.
+      expect(Date.now() - start).toBeLessThan(5000);
+    }, 8000);
+
+    posix(
+      "kills what the command started, not just the shell",
+      async () => {
+        const pidFile = path.join(
+          os.tmpdir(),
+          `bash-tool-stop-test-${process.pid}-${Date.now()}.pid`,
+        );
+        const stopped = new AbortController();
+        try {
+          const pending = run(
+            { command: `(sleep 30 & echo $! > ${pidFile}) ; sleep 30` },
+            { signal: stopped.signal },
+          );
+          await sleep(400);
+          const pid = parseInt(fs.readFileSync(pidFile, "utf8").trim(), 10);
+          expect(isAlive(pid)).toBe(true);
+
+          stopped.abort();
+          expect(await pending).toContain("Command stopped");
+
+          // The SIGKILL follow-up fires after a grace period.
+          const deadline = Date.now() + 3000;
+          while (Date.now() < deadline && isAlive(pid)) await sleep(100);
+          expect(isAlive(pid)).toBe(false);
+        } finally {
+          try {
+            fs.unlinkSync(pidFile);
+          } catch {
+            // never written, or already cleaned up
+          }
+        }
+      },
+      10000,
+    );
+
+    it("starts nothing when the run was already stopped", async () => {
+      const marker = path.join(
+        os.tmpdir(),
+        `bash-tool-stop-marker-${process.pid}-${Date.now()}`,
+      );
+      const stopped = new AbortController();
+      stopped.abort();
+
+      const result = await run(
+        { command: `echo ran > ${marker}` },
+        { signal: stopped.signal },
+      );
+      await sleep(200);
+
+      expect(result).toContain("Command stopped");
+      expect(fs.existsSync(marker)).toBe(false);
+    });
+
+    it("leaves a command that finished before the stop as it was", async () => {
+      const stopped = new AbortController();
+      const result = await run(
+        { command: "echo done" },
+        { signal: stopped.signal },
+      );
+      stopped.abort();
+
+      expect(result).toBe("done");
+    });
+
+    posix(
+      "leaves a background job running",
+      async () => {
+        const config = {
+          configurable: { thread_id: "thread-stop-test" },
+          signal: undefined as AbortSignal | undefined,
+        };
+        const stopped = new AbortController();
+        config.signal = stopped.signal;
+        const started = await run(
+          { command: "sleep 30", run_in_background: true },
+          config,
+        );
+        const id = started.match(/job-[0-9a-f]+/)![0];
+        try {
+          stopped.abort();
+          await sleep(1500);
+
+          const status = (await (createBashOutputTool() as any).func(
+            { job_id: id },
+            undefined,
+            config,
+          )) as string;
+          expect(status).toContain("running");
+        } finally {
+          await (createBashKillTool() as any).func(
+            { job_id: id },
+            undefined,
+            config,
+          );
+        }
+      },
+      15000,
     );
   });
 

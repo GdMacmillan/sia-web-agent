@@ -10,6 +10,7 @@ import {
   type ExecutionResult,
   clipOutput,
 } from "./session-manager.js";
+import { runStopSignal } from "../utils/run-signal.js";
 
 /**
  * Formatted result suitable for returning from a tool
@@ -67,7 +68,13 @@ export class CodeExecutor {
     const { threadId, timeout, description: _description } = options;
 
     try {
-      const result = await this.sessionManager.execute(threadId, code, timeout);
+      // The code ends with the run it is called in, when that run is stopped.
+      const result = await this.sessionManager.execute(
+        threadId,
+        code,
+        timeout,
+        runStopSignal(),
+      );
       return this.formatResult(result);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
@@ -88,6 +95,10 @@ export class CodeExecutor {
    * Format execution result for tool output
    */
   private formatResult(result: ExecutionResult): FormattedExecutionResult {
+    if (result.stopped) {
+      return { result: result.output, success: false, raw: result };
+    }
+
     if (result.timedOut) {
       return {
         result: `Execution timed out.\n\nPartial output:\n${result.output}`,
