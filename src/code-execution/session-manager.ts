@@ -9,7 +9,8 @@
  * - Workspace directory isolation per session
  * - Timeout support (default 60s, max 5min)
  * - Output truncation (30KB limit)
- * - Clean process lifecycle management
+ * - Clean process lifecycle management: a timeout, or a stop of the run the
+ *   code belongs to, ends the code and everything it started
  */
 
 import { spawn, type ChildProcess } from "child_process";
@@ -17,6 +18,7 @@ import { randomUUID } from "crypto";
 import { mkdirSync, existsSync, rmSync, writeFileSync, unlinkSync } from "fs";
 import { join } from "path";
 import { sanitizePathSegment } from "../utils/fs-compat.js";
+import { killProcessTree, watchedProgramArgs } from "../tools/bash-jobs.js";
 
 /** Maximum output size in characters before truncation */
 const MAX_OUTPUT_CHARS = 30000;
@@ -83,9 +85,15 @@ export interface ExecutionResult {
   exitCode: number | null;
   /** Whether execution timed out */
   timedOut: boolean;
+  /** Set when the run the code belongs to was stopped before the code ended */
+  stopped?: boolean;
   /** Error message if execution failed to start */
   error?: string;
 }
+
+/** What a stopped execution reports ahead of the output it had produced. */
+const STOPPED_NOTE =
+  "Execution stopped: the run was stopped before the code finished.";
 
 /**
  * CodeExecutionSession manages TypeScript execution for a single thread
@@ -131,12 +139,24 @@ export class CodeExecutionSession {
    *
    * @param code The TypeScript code to execute
    * @param timeout Maximum execution time in milliseconds
+   * @param stopSignal Ends the code, and everything it started, when it
+   *   aborts: the stop signal of the run the code belongs to
    * @returns Execution result with output and exit code
    */
   async execute(
     code: string,
     timeout: number = DEFAULT_TIMEOUT_MS,
+    stopSignal?: AbortSignal,
   ): Promise<ExecutionResult> {
+    if (stopSignal?.aborted) {
+      return {
+        output: STOPPED_NOTE,
+        exitCode: null,
+        timedOut: false,
+        stopped: true,
+      };
+    }
+
     // Prevent concurrent executions on the same session
     if (this.isExecuting) {
       return {
@@ -168,7 +188,11 @@ export class CodeExecutionSession {
       writeFileSync(scriptPath, code);
 
       // Execute the script
-      const result = await this.runTsx(scriptPath, effectiveTimeout);
+      const result = await this.runTsx(
+        scriptPath,
+        effectiveTimeout,
+        stopSignal,
+      );
       return result;
     } finally {
       try {
@@ -183,11 +207,16 @@ export class CodeExecutionSession {
   /**
    * Run a TypeScript script via tsx subprocess
    */
-  private runTsx(scriptPath: string, timeout: number): Promise<ExecutionResult> {
+  private runTsx(
+    scriptPath: string,
+    timeout: number,
+    stopSignal?: AbortSignal,
+  ): Promise<ExecutionResult> {
     return new Promise((resolve) => {
       let outputBuffer = "";
       let errorBuffer = "";
       let timedOut = false;
+      let stopped = false;
       let processExited = false;
 
       // Resolve tsx on-device (cross-platform, no npx/PATH/.cmd-shim reliance).
@@ -206,10 +235,20 @@ export class CodeExecutionSession {
       // Spawn tsx on the script file. The path is plain argv (no shell, no
       // import-specifier semantics), so this is Windows-safe as-is.
       // cwd is projectRoot so relative file paths (like ./data.csv) work naturally.
+      //
+      // On POSIX the code leads a process group of its own, so that a timeout
+      // or a stop can end everything it started and not only the code. A
+      // group of its own is no longer ended with the agent's, so it runs
+      // under the watchdog that ends it when the agent is gone. Windows has
+      // no process groups to signal; there the host ends the agent's
+      // descendants with the agent.
+      const ownGroup = process.platform !== "win32";
+      const tsxArgs = [...tsx.args, scriptPath];
       const tsxProcess: ChildProcess = spawn(
-        tsx.command,
-        [...tsx.args, scriptPath],
+        ownGroup ? "sh" : tsx.command,
+        ownGroup ? watchedProgramArgs(tsx.command, tsxArgs) : tsxArgs,
         {
+          detached: ownGroup,
           cwd: this.projectRoot,
           env: {
             ...process.env,
@@ -241,32 +280,41 @@ export class CodeExecutionSession {
         errorBuffer += data.toString();
       });
 
-      // Set up timeout
+      // Set up timeout. The whole tree goes: SIGTERM, then SIGKILL after a
+      // grace period for anything that ignored the first.
       const timeoutId = setTimeout(() => {
         if (!processExited) {
           timedOut = true;
-          tsxProcess.kill("SIGTERM");
-          // Force kill after 1 second if still running
-          setTimeout(() => {
-            if (!processExited && !tsxProcess.killed) {
-              tsxProcess.kill("SIGKILL");
-            }
-          }, 1000).unref();
+          killProcessTree(tsxProcess);
         }
       }, timeout);
       timeoutId.unref();
+
+      // The run was stopped: end the code the way a timeout does.
+      const onStop = () => {
+        if (processExited) return;
+        stopped = true;
+        killProcessTree(tsxProcess);
+      };
+      stopSignal?.addEventListener("abort", onStop, { once: true });
 
       // Handle process completion
       tsxProcess.on("exit", (exitCode) => {
         processExited = true;
         clearTimeout(timeoutId);
+        stopSignal?.removeEventListener("abort", onStop);
 
-        const combinedOutput = this.combineOutput(outputBuffer, errorBuffer);
+        const combinedOutput = clipOutput(
+          this.combineOutput(outputBuffer, errorBuffer),
+        );
 
         resolve({
-          output: clipOutput(combinedOutput),
+          output: stopped
+            ? `${STOPPED_NOTE}\n\nOutput before the stop:\n${combinedOutput}`
+            : combinedOutput,
           exitCode: exitCode,
           timedOut,
+          ...(stopped ? { stopped: true } : {}),
         });
       });
 
@@ -274,6 +322,7 @@ export class CodeExecutionSession {
       tsxProcess.on("error", (error) => {
         processExited = true;
         clearTimeout(timeoutId);
+        stopSignal?.removeEventListener("abort", onStop);
 
         resolve({
           output: `Error starting tsx: ${error.message}`,
@@ -394,14 +443,16 @@ export class CodeExecutionSessionManager {
    * @param threadId The thread ID to execute in
    * @param code The TypeScript code to execute
    * @param timeout Optional timeout in milliseconds
+   * @param stopSignal Ends the code when it aborts (see the session)
    */
   async execute(
     threadId: string,
     code: string,
     timeout?: number,
+    stopSignal?: AbortSignal,
   ): Promise<ExecutionResult> {
     const session = this.getSession(threadId);
-    return session.execute(code, timeout);
+    return session.execute(code, timeout, stopSignal);
   }
 
   /**

@@ -24,6 +24,7 @@ import {
   generateSocketPath,
 } from "./ipc-bridge.js";
 import { generateToolAPIs } from "./tool-api-generator.js";
+import { runStopSignal } from "../utils/run-signal.js";
 
 /**
  * Options for creating a tool-enabled executor
@@ -81,6 +82,9 @@ export class ToolEnabledExecutor {
   /**
    * Execute code with tool API access
    *
+   * When the run this is called in is stopped, the code ends with everything
+   * it started, and so does a tool the code was calling.
+   *
    * @param threadId Thread ID for session isolation
    * @param code TypeScript code to execute
    * @param timeout Optional timeout in milliseconds
@@ -90,11 +94,26 @@ export class ToolEnabledExecutor {
     code: string,
     timeout?: number,
   ): Promise<ExecutionResult> {
+    // Read before the first await: this is the caller's run.
+    const stopSignal = runStopSignal();
+
     // Ensure tool session is set up
     await this.ensureToolSession(threadId);
 
-    // Execute the code
-    return this.sessionManager.execute(threadId, code, timeout);
+    // Execute the code. A session runs one piece of code at a time, so the
+    // bridge serves this execution's tool calls until it ends.
+    const bridge = this.toolSessions.get(threadId)?.bridge;
+    bridge?.setRunSignal(stopSignal);
+    try {
+      return await this.sessionManager.execute(
+        threadId,
+        code,
+        timeout,
+        stopSignal,
+      );
+    } finally {
+      bridge?.setRunSignal(undefined);
+    }
   }
 
   /**

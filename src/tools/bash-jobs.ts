@@ -413,6 +413,38 @@ function watchedShellArgs(command: string): string[] {
   return ["-c", WATCHDOG_SCRIPT, "sh", String(process.pid), command];
 }
 
+/**
+ * The same watchdog around a program that is run by its arguments, so that
+ * no shell interprets them. The watchdog's own output goes nowhere: it must
+ * not hold open the pipes the program's output is read from.
+ */
+const WATCHDOG_PROGRAM_SCRIPT = [
+  "( trap '' TERM;",
+  'while kill -0 "$1" 2>/dev/null; do sleep 2; done;',
+  "kill -TERM 0; sleep 5; kill -KILL 0 ) >/dev/null 2>&1 &",
+  "w=$!; shift;",
+  '"$@"; rc=$?;',
+  'kill -KILL "$w" 2>/dev/null; exit $rc',
+].join(" ");
+
+/**
+ * Arguments for `sh` that run `program` with `args` under the watchdog.
+ * POSIX only. Spawn it `detached`, so that it leads a process group of its
+ * own: the watchdog ends that group when the agent is gone, and
+ * `killProcessTree` ends it on a timeout or a stop. The exit code is the
+ * program's.
+ */
+export function watchedProgramArgs(program: string, args: string[]): string[] {
+  return [
+    "-c",
+    WATCHDOG_PROGRAM_SCRIPT,
+    "sh",
+    String(process.pid),
+    program,
+    ...args,
+  ];
+}
+
 /** Start a detached job and return the text the `bash` call answers with. */
 export function startBackgroundJob(options: StartJobOptions): string {
   const threadId = options.threadId;

@@ -551,4 +551,33 @@ describe("Parallel Subagent Execution", () => {
       });
     });
   });
+
+  // A run can be stopped while a sub-agent is working. The sub-agent stops
+  // with it only if it is run under the same signal.
+  describe("a stopped run", () => {
+    it("runs the sub-agent under the run's stop signal", async () => {
+      const alphaAgent = createMockSubagent("alpha result");
+      const middleware = createTestMiddleware([
+        {
+          name: "alpha",
+          description: "Alpha agent",
+          runnable: alphaAgent.runnable,
+        },
+      ]);
+      const stopped = new AbortController();
+
+      await getTaskTool(middleware).invoke(
+        { description: "test task", subagent_type: "alpha" },
+        {
+          toolCall: { id: "call_stop" },
+          configurable: {},
+          signal: stopped.signal,
+        },
+      );
+
+      const [, subagentConfig] = alphaAgent.runnable.invoke.mock
+        .calls[0] as unknown as [unknown, { signal?: AbortSignal }];
+      expect(subagentConfig.signal).toBe(stopped.signal);
+    });
+  });
 });

@@ -934,8 +934,65 @@ What the host has to know:
 
 ---
 
-## 8. Agent-side pointers
+## 8. Stopping a run (optional)
 
+A host that lets a person stop a run aborts the `signal` it runs the graph
+with:
+
+```ts
+const stop = new AbortController();
+const stream = await graph.stream(input, { ...config, signal: stop.signal });
+// later, when the person presses stop:
+stop.abort();
+```
+
+The graph starts no further step after that, and the agent ends what the
+run had in progress:
+
+- **A `bash` command in the foreground** is ended with every process it
+  started, and the tool returns the output up to that point.
+- **Code that `execute_code` is running** is ended the same way. It runs in
+  a process group of its own, under a watchdog that also ends it when the
+  agent process dies.
+- **A sub-agent** (`task`) gets the same signal and stops with the run.
+- **A tool the code called** (through the tools API) gets the signal too.
+
+What a stop does not reach:
+
+- **A command the agent put in the background** (`bash` with
+  `run_in_background`) keeps running. `bash_output` and `bash_kill` still
+  read and stop it from a later run.
+- **A thread the run opened** (`start_self_task`) is a run of its own. A host
+  that wants it stopped stops that run too.
+- **A tool that does not watch the signal**, such as a request already sent
+  to a remote server, finishes by itself. The graph takes no further step
+  with its result.
+- **Windows.** A stop ends the command's or the code's own process, as a
+  timeout does there. A process it started can outlive it.
+
+What the host finds afterwards, and has to do:
+
+- **Close the tool calls left open.** A stop can land after the model asked
+  for tools and before every one returned. A model API refuses a
+  conversation where a tool call has no result, so before the next run the
+  host writes a tool message for each open call, straight after the AI
+  message that asked for it. Say in it that the call was stopped and may
+  still have taken effect: a command that had already changed something
+  stays changed.
+- **Keep what finished.** A tool call that returned before the stop keeps
+  its real result.
+- **Expect no cut-off reply.** Text the model was still writing never
+  reached the graph's state, so there is nothing to keep or remove.
+
+Without a `signal` nothing changes: a run goes on to its end.
+
+---
+
+## 9. Agent-side pointers
+
+- The run's stop signal, as tools read it: `src/utils/run-signal.ts`; the
+  watchdog a running script is started under: `watchedProgramArgs` in
+  `src/tools/bash-jobs.ts`.
 - Per-run tool exclusion: `src/middleware/run-tool-exclusion.ts`.
 - Spend refusals and the final reply: `src/middleware/cap-exhaustion.ts`,
   `src/middleware/final-reply.ts`; the classifier is in

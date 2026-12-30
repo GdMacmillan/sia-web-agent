@@ -51,7 +51,9 @@ export function normalizeToolResult(result: unknown): string {
  * skipped for them.
  */
 function isNamedPipe(address: string): boolean {
-  return address.startsWith("\\\\.\\pipe\\") || address.startsWith("\\\\?\\pipe\\");
+  return (
+    address.startsWith("\\\\.\\pipe\\") || address.startsWith("\\\\?\\pipe\\")
+  );
 }
 
 /**
@@ -152,6 +154,7 @@ export class IPCBridge {
   private toolRegistry: ToolRegistry;
   private connections = new Set<Socket>();
   private isShuttingDown = false;
+  private runSignal: AbortSignal | undefined;
   private onLog: (
     level: "debug" | "info" | "warn" | "error",
     message: string,
@@ -161,6 +164,15 @@ export class IPCBridge {
     this.socketPath = options.socketPath;
     this.toolRegistry = options.toolRegistry;
     this.onLog = options.onLog || (() => {});
+  }
+
+  /**
+   * The stop signal of the run whose code is calling tools through this
+   * bridge, handed to each tool call so a tool can end what it started when
+   * that run is stopped. Undefined between executions.
+   */
+  setRunSignal(signal: AbortSignal | undefined): void {
+    this.runSignal = signal;
   }
 
   /**
@@ -304,7 +316,8 @@ export class IPCBridge {
     // Execute the tool
     try {
       this.onLog("debug", `Executing tool: ${tool_name}`);
-      const result = await tool.invoke(input);
+      const signal = this.runSignal;
+      const result = await tool.invoke(input, signal ? { signal } : undefined);
       this.onLog("debug", `Tool ${tool_name} completed successfully`);
 
       return {
