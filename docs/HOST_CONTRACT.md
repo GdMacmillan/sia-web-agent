@@ -598,8 +598,8 @@ the host staged. Only `baseline: "ok"` makes the path lists meaningful; any
 other word means the comparison could not be made and drift is unknown.
 The agent reports it to the model when it changes, as a `situation` context
 message (`COMPONENTS.md` §6), together with the upstream listing of §3.7 —
-both are cached for a minute, read at most once at a time, and never delay
-a model call by more than a second.
+both are cached for a minute and read at most once at a time. The model call
+that needs the next read waits for it, for a second at the longest.
 
 `lastOutcome.result` is `activated`, `reverted`, `failed` or `removed`;
 `error` is the reason when it is not `activated`. `removed` means the host
@@ -628,7 +628,10 @@ message, that about 80% is used, and from 95 that about 95% is used and model
 calls will stop soon, each with the reset date (UTC) when there is one. The
 text depends only on the mark crossed. If the figure falls back under 80 in a
 conversation that was told, the agent says once that the limit has room
-again. It is read with `agentSource`, on the same request and schedule.
+again. It is read with `agentSource`, on the same request and schedule, but
+is never reused past its minute: when the next read fails, is late or reports
+none, the figure is not known. So report a figure that is current, and leave
+it out rather than send an old one: the agent cannot tell its age.
 
 ### 3.6 Component outcome (host → agent, optional)
 

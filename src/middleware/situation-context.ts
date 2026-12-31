@@ -18,13 +18,14 @@
  * back the same way. Its text depends only on which mark was crossed, so it
  * does not change with every percent.
  *
- * The facts are read in the background and reused: a warm cache costs a
- * request nothing, a stale one is served while it refreshes, and only the
- * very first request of the process waits for a read, and then for at most
- * `firstWaitMs`. A fact the host has not reported is left out, and so is one
- * whose reads have been failing for longer than `keepLastGoodMs` (an idle
- * process keeps its last value: nothing has failed). When a note's facts are
- * not known nothing is added, and an earlier note stands. Nothing here throws
+ * The facts are read once and reused for `ttlMs`, which costs a request
+ * nothing. The first request after that starts the next read and waits for
+ * it, for at most `waitMs`. A fact the host has not reported is left out, and
+ * so is one whose reads have been failing for longer than `keepLastGoodMs`
+ * (an idle process keeps its last value: nothing has failed). The spending
+ * limit is stricter, because an old figure is worse than none: once the next
+ * read is due, the last one is never used again. When a note's facts are not
+ * known nothing is added, and an earlier note stands. Nothing here throws
  * into the model call.
  */
 
@@ -207,9 +208,9 @@ export interface SituationCacheOptions {
   read: () => Promise<SituationFacts>;
   /** How long a read is reused before the next one starts. */
   ttlMs?: number;
-  /** How long the first request of the process waits for the first read. */
-  firstWaitMs?: number;
-  /** How long a fact is kept once reads stop returning it. */
+  /** The longest a request waits for a read that is running. */
+  waitMs?: number;
+  /** How long a fact is kept once reads stop returning it. Not the budget. */
   keepLastGoodMs?: number;
   /** A read that has not settled by then counts as failed, so the next can start. */
   readTimeoutMs?: number;
@@ -217,7 +218,7 @@ export interface SituationCacheOptions {
 }
 
 export const SITUATION_TTL_MS = 60_000;
-export const SITUATION_FIRST_WAIT_MS = 1_000;
+export const SITUATION_WAIT_MS = 1_000;
 export const SITUATION_KEEP_LAST_GOOD_MS = 10 * 60_000;
 export const SITUATION_READ_TIMEOUT_MS = 10_000;
 
@@ -237,28 +238,29 @@ export interface SituationCache {
 }
 
 /**
- * A stale-while-revalidate cache over `read`. Each fact keeps its own
- * last good value, so a read that loses one half does not erase the other.
+ * A cache over `read`. Source drift and the upstreams each keep their own last
+ * good value, so a read that loses one does not erase the other. The budget is
+ * only ever what the latest read returned.
  */
 export function createSituationCache(opts: SituationCacheOptions): SituationCache {
   const ttlMs = opts.ttlMs ?? SITUATION_TTL_MS;
-  const firstWaitMs = opts.firstWaitMs ?? SITUATION_FIRST_WAIT_MS;
+  const waitMs = opts.waitMs ?? SITUATION_WAIT_MS;
   const keepMs = opts.keepLastGoodMs ?? SITUATION_KEEP_LAST_GOOD_MS;
   const readTimeoutMs = opts.readTimeoutMs ?? SITUATION_READ_TIMEOUT_MS;
   const now = opts.now ?? Date.now;
 
   let agentSource: { value: HostAgentSourceView; at: number } | undefined;
   let upstreams: { value: HostUpstream[]; at: number } | undefined;
-  let budget: { value: HostBudgetView; at: number } | undefined;
+  let budget: HostBudgetView | undefined;
   let lastAttemptAt: number | undefined;
   let inflight: Promise<void> | undefined;
-  // The one bounded wait of the process: started by the first call, shared
-  // by any call that arrives while it runs, never started again.
-  let firstWait: Promise<void> | undefined;
-  let firstWaitOver = false;
+  // The one bounded wait for the latest read: started with it, shared by any
+  // call that arrives while it runs, and free to await once it is over.
+  let wait: Promise<void> | undefined;
 
   const refresh = (): Promise<void> => {
     lastAttemptAt = now();
+    budget = undefined;
     const run = (async () => {
       try {
         const facts = await withTimeout(opts.read(), readTimeoutMs);
@@ -267,15 +269,13 @@ export function createSituationCache(opts: SituationCacheOptions): SituationCach
         else if (agentSource && at - agentSource.at > keepMs) agentSource = undefined;
         if (facts.upstreams) upstreams = { value: facts.upstreams, at };
         else if (upstreams && at - upstreams.at > keepMs) upstreams = undefined;
-        if (facts.budget) budget = { value: facts.budget, at };
-        else if (budget && at - budget.at > keepMs) budget = undefined;
+        budget = facts.budget;
       } catch {
         // Nothing known from this read: each last good value stands until
         // reads have failed to renew it for longer than the keep window.
         const at = now();
         if (agentSource && at - agentSource.at > keepMs) agentSource = undefined;
         if (upstreams && at - upstreams.at > keepMs) upstreams = undefined;
-        if (budget && at - budget.at > keepMs) budget = undefined;
       } finally {
         inflight = undefined;
       }
@@ -284,32 +284,31 @@ export function createSituationCache(opts: SituationCacheOptions): SituationCach
     return run;
   };
 
+  /** Whether the next read may start. A clock that was set back counts. */
+  const due = (): boolean => {
+    if (lastAttemptAt === undefined) return true;
+    const age = now() - lastAttemptAt;
+    return age < 0 || age >= ttlMs;
+  };
+
   const current = (): SituationFacts => ({
     ...(agentSource ? { agentSource: agentSource.value } : {}),
     ...(upstreams ? { upstreams: upstreams.value.map((u) => ({ ...u })) } : {}),
-    ...(budget ? { budget: { ...budget.value } } : {}),
+    ...(budget ? { budget: { ...budget } } : {}),
   });
 
   return {
     async get(): Promise<SituationFacts> {
       try {
-        if (!inflight && (lastAttemptAt === undefined || now() - lastAttemptAt >= ttlMs)) {
-          void refresh();
+        if (!inflight && due()) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const limit = new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, waitMs);
+            timer.unref?.();
+          });
+          wait = Promise.race([refresh(), limit]).finally(() => clearTimeout(timer));
         }
-        if (!firstWaitOver && inflight) {
-          if (!firstWait) {
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            const budget = new Promise<void>((resolve) => {
-              timer = setTimeout(resolve, firstWaitMs);
-              timer.unref?.();
-            });
-            firstWait = Promise.race([inflight, budget]).finally(() => {
-              clearTimeout(timer);
-              firstWaitOver = true;
-            });
-          }
-          await firstWait;
-        }
+        await wait;
         return current();
       } catch {
         return {};

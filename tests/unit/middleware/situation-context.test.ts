@@ -119,7 +119,7 @@ describe("formatSituation / situationContextMessage", () => {
 });
 
 describe("createSituationCache", () => {
-  it("reuses a fresh read and reads once per TTL, serving the stale value meanwhile", async () => {
+  it("reuses a fresh read, then waits for the next one", async () => {
     let t = 0;
     let reads = 0;
     let upstreams = [{ name: "a", host: "a" }];
@@ -131,17 +131,14 @@ describe("createSituationCache", () => {
       },
     });
     expect((await cache.get()).upstreams).toEqual([{ name: "a", host: "a" }]);
-    t = 30_000;
-    await cache.get();
+    upstreams = [{ name: "b", host: "b" }];
+    t = 59_999;
+    expect((await cache.get()).upstreams).toEqual([{ name: "a", host: "a" }]);
     expect(reads).toBe(1);
 
-    upstreams = [{ name: "b", host: "b" }];
-    t = 61_000;
-    const stale = await cache.get();
-    expect(stale.upstreams).toEqual([{ name: "a", host: "a" }]);
-    await flush();
-    expect(reads).toBe(2);
+    t = 60_000;
     expect((await cache.get()).upstreams).toEqual([{ name: "b", host: "b" }]);
+    expect(reads).toBe(2);
   });
 
   it("keeps each fact through failed reads for the keep window, then drops it", async () => {
@@ -187,6 +184,7 @@ describe("createSituationCache", () => {
     let reads = 0;
     const cache = createSituationCache({
       now: () => t,
+      waitMs: 5,
       read: async () => (++reads === 1 ? { upstreams: [] } : new Promise<never>(() => {})),
     });
     await cache.get();
@@ -199,7 +197,7 @@ describe("createSituationCache", () => {
     let reads = 0;
     const cache = createSituationCache({
       now: () => t,
-      firstWaitMs: 5,
+      waitMs: 5,
       readTimeoutMs: 20,
       read: () => {
         reads++;
@@ -215,10 +213,10 @@ describe("createSituationCache", () => {
     expect(await cache.get()).toEqual({ upstreams: [] });
   });
 
-  it("shares one bounded first wait between concurrent first calls, then never waits", async () => {
+  it("shares one bounded wait between the calls that arrive during a read, then does not wait for it again", async () => {
     let reads = 0;
     const cache = createSituationCache({
-      firstWaitMs: 30,
+      waitMs: 30,
       read: () => {
         reads++;
         return new Promise<never>(() => {});
@@ -231,6 +229,84 @@ describe("createSituationCache", () => {
     await cache.get();
     expect(Date.now() - later).toBeLessThan(20);
     expect(reads).toBe(1);
+  });
+
+  describe("the budget", () => {
+    const hang = () => new Promise<never>(() => {});
+
+    it("is the new figure on the first call after a quiet spell", async () => {
+      let t = 0;
+      let usedPercent = 95;
+      const cache = createSituationCache({
+        now: () => t,
+        read: async () => ({ budget: { usedPercent } }),
+      });
+      expect((await cache.get()).budget).toEqual({ usedPercent: 95 });
+      usedPercent = 2;
+      t = 9 * 60 * 60_000;
+      expect((await cache.get()).budget).toEqual({ usedPercent: 2 });
+    });
+
+    it("is not known, never the old figure, when the new read has not come back", async () => {
+      let t = 0;
+      let reads = 0;
+      const cache = createSituationCache({
+        now: () => t,
+        waitMs: 5,
+        read: () =>
+          ++reads === 1
+            ? Promise.resolve({ upstreams: [], budget: { usedPercent: 95 } })
+            : hang(),
+      });
+      await cache.get();
+      t = 60_000;
+      expect(await cache.get()).toEqual({ upstreams: [] });
+      expect(await cache.get()).toEqual({ upstreams: [] });
+      expect(reads).toBe(2);
+    });
+
+    it("is not known when the new read fails or no longer reports it", async () => {
+      let t = 0;
+      let next: () => Promise<SituationFacts> = async () => ({
+        budget: { usedPercent: 95 },
+      });
+      const cache = createSituationCache({ now: () => t, read: () => next() });
+      await cache.get();
+      next = () => Promise.reject(new Error("down"));
+      t = 60_000;
+      expect(await cache.get()).toEqual({});
+
+      next = async () => ({ budget: { usedPercent: 95 } });
+      t = 120_000;
+      await cache.get();
+      next = async () => ({ upstreams: [] });
+      t = 180_000;
+      expect(await cache.get()).toEqual({ upstreams: [] });
+    });
+
+    it("is as old as its request, not as its answer", async () => {
+      let t = 0;
+      let answer: (facts: SituationFacts) => void = () => {};
+      let reads = 0;
+      const cache = createSituationCache({
+        now: () => t,
+        waitMs: 5,
+        read: () => {
+          reads++;
+          return new Promise((resolve) => {
+            answer = resolve;
+          });
+        },
+      });
+      expect(await cache.get()).toEqual({});
+      t = 4_000;
+      answer({ budget: { usedPercent: 81 } });
+      await flush();
+      expect((await cache.get()).budget).toEqual({ usedPercent: 81 });
+      t = 60_000;
+      expect(await cache.get()).toEqual({});
+      expect(reads).toBe(2);
+    });
   });
 
   it("never rejects", async () => {
@@ -327,7 +403,7 @@ describe("createSituationContextMiddleware", () => {
     expect(seenAuth).toEqual(["Bearer tok", "Bearer tok"]);
   });
 
-  it("never holds a model call past the first-wait budget when the host hangs", async () => {
+  it("never holds a model call past the bounded wait when the host hangs", async () => {
     let fetches = 0;
     const hang = (() => {
       fetches++;
