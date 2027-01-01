@@ -15,7 +15,7 @@ import {
 } from "@langchain/core/messages";
 import type { ChatResult } from "@langchain/core/outputs";
 
-// Sub-agent and summarization models are constructed from the provider
+// Sub-agent and small models are constructed from the provider
 // config at assembly time; stub the client so no key is needed.
 jest.mock("@langchain/openrouter", () => ({
   ChatOpenRouter: class {

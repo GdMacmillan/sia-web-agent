@@ -452,8 +452,8 @@ contradicts a stored note, the note is corrected in place.
   and 12 pairs in a run, each learning's closest note first. A long note is
   shown as its matching passages only (1,200 characters at most), so a note
   that holds many facts is judged on the ones that matter.
-- **The comparison.** One model call for the whole run, on the small model
-  that summarization uses, and only when some learning has a note to be
+- **The comparison.** One model call for the whole run, on the small
+  model, and only when some learning has a note to be
   compared with. For each pair it answers `same` (the learning adds
   nothing), `conflict` (with the passage that is wrong, quoted from the
   note, and the text that replaces it) or `different`. The learning and the

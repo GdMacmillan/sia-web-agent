@@ -27,6 +27,7 @@ import {
   type FileViewArtifact,
 } from "../../../src/utils/file-view.js";
 import { HOST_CONTEXT_TRUST, wrapHostContext } from "../../../src/utils/host-context.js";
+import { SUMMARIZATION_SOURCE } from "../../../src/utils/person-message.js";
 import { JPEG_BYTES, PNG_BYTES } from "../fixtures/images.js";
 import { fakePdf } from "../fixtures/fake-pdf.js";
 import { fakeAnthropic } from "../helpers/fake-anthropic.js";
@@ -205,6 +206,18 @@ describe("collectFileViews", () => {
       new HumanMessage("look at this"),
       ...readStep(image("/a.png")),
       new HumanMessage(wrapHostContext({ source: "host", kind: "date" }, "Today.")),
+    ];
+    expect(collectFileViews(messages)).toHaveLength(1);
+  });
+
+  it("does not take the request for a summary for the start of a turn", () => {
+    const messages = [
+      new HumanMessage("look at this"),
+      ...readStep(image("/a.png")),
+      new HumanMessage({
+        content: "Write the summary.",
+        additional_kwargs: { lc_source: SUMMARIZATION_SOURCE },
+      }),
     ];
     expect(collectFileViews(messages)).toHaveLength(1);
   });

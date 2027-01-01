@@ -15,8 +15,9 @@ import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { getConfig } from "../config/index.js";
 import { resolveHostEndpoint } from "../utils/host-fetch.js";
 import { callHostRpc } from "../utils/host-rpc.js";
-import { HOST_CONTEXT_TAG, wrapHostContext } from "../utils/host-context.js";
+import { wrapHostContext } from "../utils/host-context.js";
 import { logger } from "../utils/logger.js";
+import { isPersonMessage } from "../utils/person-message.js";
 
 export const FINAL_REPLY_SERVICE = "final-reply";
 export const FINAL_REPLY_SERVICE_VERSION = "v1";
@@ -65,18 +66,6 @@ export function isFinalReplyMessage(message: BaseMessage | undefined): boolean {
     !!message &&
     AIMessage.isInstance(message) &&
     message.response_metadata?.[FINAL_REPLY_MARK] === true
-  );
-}
-
-/**
- * Whether a message was written by someone, as opposed to context or a
- * summary that travels in a user-role message.
- */
-export function isPersonMessage(message: BaseMessage): boolean {
-  return (
-    message.type === "human" &&
-    message.additional_kwargs?.lc_source !== "summarization" &&
-    !message.text.startsWith(`<${HOST_CONTEXT_TAG}`)
   );
 }
 

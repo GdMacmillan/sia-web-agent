@@ -40,8 +40,9 @@ import type {
   BackendProtocol,
   StateAndStore,
 } from "../backends/protocol.js";
-import { HOST_CONTEXT_TAG, wrapHostContext } from "../utils/host-context.js";
+import { wrapHostContext } from "../utils/host-context.js";
 import { looksLikePdf } from "../utils/pdf-text.js";
+import { isPersonMessage } from "../utils/person-message.js";
 import { logger } from "../utils/logger.js";
 import {
   classifyAnthropicAccountError,
@@ -114,20 +115,10 @@ export function clearFileViewRefusals(): void {
   refusedModels.clear();
 }
 
-function isHostContextMessage(message: BaseMessage): boolean {
-  return (
-    typeof message.content === "string" &&
-    message.content.startsWith(`<${HOST_CONTEXT_TAG} `)
-  );
-}
-
 /** Index of the first message of the current turn. */
 function turnStart(messages: BaseMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index];
-    if (HumanMessage.isInstance(message) && !isHostContextMessage(message)) {
-      return index + 1;
-    }
+    if (isPersonMessage(messages[index])) return index + 1;
   }
   return 0;
 }

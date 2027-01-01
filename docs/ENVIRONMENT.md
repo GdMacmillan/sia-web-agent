@@ -34,7 +34,7 @@ to `{PREFIX}_MODEL`.
 
 | Variable | Used by |
 |---|---|
-| `{PREFIX}_SMALL_FAST_MODEL` | Memory operations, summarization (cheap compression). |
+| `{PREFIX}_SMALL_FAST_MODEL` | Comparing what was learned with stored notes. |
 | `{PREFIX}_MIDTIER_MODEL` | Orchestrator (main agent), researcher, answer. |
 | `{PREFIX}_HEAVY_THINKING_MODEL` | Planner. |
 
@@ -49,7 +49,7 @@ defaults.
 | `{PREFIX}_PLANNER_MODEL` / `_API_KEY` | Plan sub-agent. |
 | `{PREFIX}_RESEARCHER_MODEL` / `_API_KEY` | Research sub-agent. |
 | `{PREFIX}_ANSWER_MODEL` / `_API_KEY` | Answer sub-agent. |
-| `{PREFIX}_MEMORY_MODEL` / `_API_KEY` | Summarization model. |
+| `{PREFIX}_MEMORY_MODEL` / `_API_KEY` | The comparison of learnings with stored notes. |
 | `{PREFIX}_TOOL_USE_MODEL` / `_API_KEY` | Reserved for future tool-execution role. |
 
 ## Identity
@@ -142,8 +142,8 @@ summary stays in the thread.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `SUMMARIZATION_TRIGGER_TOKENS` | `170000` | Trigger compression when conversation tokens cross this threshold. |
-| `SUMMARIZATION_KEEP_MESSAGES` | `20` | After compression, keep this many of the most-recent messages verbatim. |
+| `SUMMARIZATION_TRIGGER_TOKENS` | `170000` | Shorten the conversation once it is this long, in tokens as the provider counts them, system prompt and tool definitions included. Keep it below the model's context window. |
+| `SUMMARIZATION_KEEP_MESSAGES` | `20` | How many of the newest messages stay as they are. Older messages a person wrote stay too, up to a limit; a summary replaces the rest. See [`ARCHITECTURE.md`](./ARCHITECTURE.md#shortening-a-long-conversation). |
 
 ### Prompt caching
 

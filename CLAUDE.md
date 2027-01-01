@@ -265,7 +265,9 @@ Non-tool middleware worth knowing about:
 - `capExhaustionMiddleware` — reports a key that cannot spend as
   `cap_exhausted`; when a main-agent run is cut off that way part-way
   through, asks the host for one final reply (`final-reply.ts`)
-- `summarizationMiddleware` — compresses context when near token limit
+- `SummarizationMiddleware` — replaces the older part of a long conversation
+  with a summary the working model writes from all of it; what a person wrote
+  stays word for word (`docs/ARCHITECTURE.md` §Shortening a long conversation)
 - `hostContextMiddleware` / `systemPromptCacheMiddleware` — keep the
   system prompt byte-stable (date and in-history context go in tagged
   messages, never in the stored conversation, and each request starts with
