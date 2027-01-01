@@ -140,7 +140,7 @@ describe("resolveProviderConfig", () => {
       const config = resolveProviderConfig();
 
       expect(config.apiKey).toBe("sk-ant-test");
-      expect(config.model).toBe("claude-sonnet-5-5");
+      expect(config.model).toBe("claude-sonnet-5-6");
       expect(config.baseUrl).toBe("https://api.anthropic.com");
     });
 

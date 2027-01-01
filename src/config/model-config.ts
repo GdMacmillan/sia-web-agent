@@ -180,7 +180,7 @@ interface ResolvedEndpoint {
 export const ANTHROPIC_MAX_OUTPUT_TOKENS = 16384;
 
 /**
- * Claude generation 5 and later: `claude-opus-5-5`, `claude-haiku-5-5`, but
+ * Claude generation 5 and later: `claude-opus-5-6`, `claude-haiku-5-5`, but
  * not `claude-haiku-4-5` or `claude-opus-4-8`. A dated id of an older naming
  * (`claude-3-5-sonnet-20241022`) does not match either.
  */

@@ -55,7 +55,7 @@ const PROVIDER_PRESETS: Record<LLMProvider, ProviderPreset> = {
   anthropic: {
     // The SDK appends /v1 itself, so the base has no version path.
     defaultBaseUrl: "https://api.anthropic.com",
-    defaultModel: "claude-sonnet-5-5",
+    defaultModel: "claude-sonnet-5-6",
     requiresKey: true,
   },
   openai: {
