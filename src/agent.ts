@@ -391,6 +391,10 @@ export async function createDeepAgent<
   // Get summarization configuration from environment
   const summarizationConfig = getSummarizationConfig();
 
+  // One prompt cache lifetime for every breakpoint, main agent and sub-agents:
+  // two lifetimes on the same block are refused by the API.
+  const promptCacheTtl = getConfig().middleware.promptCaching.ttl;
+
   // Create a small/fast model for summarization — it's a lightweight compression
   // task that doesn't need the main agent's reasoning capabilities.
   const llmConfig = getConfig().llm;
@@ -414,7 +418,9 @@ export async function createDeepAgent<
   const autoContinueMiddleware = createAutoContinueMiddleware();
 
   // Emit raw token-usage events to the host (the agent reports tokens, not cost)
-  const usageEventsMiddleware = createUsageEventsMiddleware();
+  const usageEventsMiddleware = createUsageEventsMiddleware({
+    promptCacheTtl,
+  });
 
   // Opt-in QuickJS `eval` code interpreter (parallel subagent fan-out +
   // programmatic tool calling). The default tsx `execute_code` tool stays on
@@ -554,6 +560,7 @@ export async function createDeepAgent<
     // upstream entries to mirror the main stack's caching-in-tail order
     // (upstream PR #331).
     anthropicPromptCachingMiddleware({
+      ttl: promptCacheTtl,
       unsupportedModelBehavior: "ignore",
     }),
     // Subagent middleware: show the model an image or scanned PDF that
@@ -566,7 +573,7 @@ export async function createDeepAgent<
     createRunToolNoteMiddleware(),
     createHostContextMiddleware(),
     createStripMessageNamesMiddleware(),
-    createSystemPromptCacheMiddleware(),
+    createSystemPromptCacheMiddleware({ ttl: promptCacheTtl }),
   ];
 
   // Tail segment. Order per upstream deepagents PR #331: prompt caching, then
@@ -592,6 +599,7 @@ export async function createDeepAgent<
   // name: OpenRouter turns a name into a `{name}: ` prefix on the content.
   const tailMiddleware: AgentMiddleware[] = [
     anthropicPromptCachingMiddleware({
+      ttl: promptCacheTtl,
       unsupportedModelBehavior: "ignore",
     }),
     createFileViewMiddleware({ backend: filesystemBackend }),
@@ -599,7 +607,10 @@ export async function createDeepAgent<
     createRunToolNoteMiddleware(),
     createHostContextMiddleware(),
     createStripMessageNamesMiddleware(),
-    createSystemPromptCacheMiddleware({ modelId: orchestratorModel }),
+    createSystemPromptCacheMiddleware({
+      modelId: orchestratorModel,
+      ttl: promptCacheTtl,
+    }),
     createKnowledgeFormationMiddleware({
       model: model as any,
       // Comparing a learning with stored notes is a small, fixed-shape task:

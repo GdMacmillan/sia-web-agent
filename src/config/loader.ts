@@ -337,6 +337,10 @@ function loadMiddlewareConfig(): MiddlewareConfig {
     costTracking: {
       cacheTtlMs: parseIntOrDefault(env("COST_TRACKING_CACHE_TTL_MS")),
     },
+    promptCaching: {
+      // The two lifetimes the Messages API knows; anything else is the default.
+      ttl: env("PROMPT_CACHE_TTL")?.trim().toLowerCase() === "1h" ? "1h" : "5m",
+    },
   };
 }
 

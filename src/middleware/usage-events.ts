@@ -26,6 +26,8 @@ import {
   type HttpPost,
   type UsageEnvelopeParams,
 } from "./usage-emit.js";
+import { takesCacheBreakpoints } from "./system-prompt-cache.js";
+import type { PromptCacheTtl } from "../config/schema.js";
 
 export interface UsageEventsMiddlewareOptions {
   /** Override for tests; default reads `process.env` at call time. */
@@ -34,6 +36,13 @@ export interface UsageEventsMiddlewareOptions {
   agentId?: string;
   workspaceId?: string;
   provider?: string;
+  /**
+   * Lifetime the prompt cache breakpoints ask for. A call that wrote to a
+   * one-hour cache says so (`providerMetadata.cacheWriteTtl`), because a
+   * provider's usage may give only the number of tokens written and the two
+   * lifetimes are billed at different rates.
+   */
+  promptCacheTtl?: PromptCacheTtl;
   /** Inject HTTP poster for tests. Defaults to axios. */
   httpPost?: HttpPost;
 }
@@ -93,16 +102,25 @@ export function createUsageEventsMiddleware(
         request?.runtime?.configurable as { thread_id?: string } | undefined
       )?.thread_id;
 
+      const cacheWriteTokens = readCacheWriteTokensFromMessage(aiMessage);
+
       const providerMetadata: Record<string, unknown> = {};
       if (generationId) providerMetadata.generationId = generationId;
       if (responseModel) providerMetadata.model = responseModel;
+      if (
+        options.promptCacheTtl === "1h" &&
+        cacheWriteTokens &&
+        takesCacheBreakpoints(request?.model)
+      ) {
+        providerMetadata.cacheWriteTtl = "1h";
+      }
 
       const params: UsageEnvelopeParams = {
         model,
         inputTokens,
         outputTokens,
         cachedTokens,
-        cacheWriteTokens: readCacheWriteTokensFromMessage(aiMessage),
+        cacheWriteTokens,
         threadId,
         providerMetadata:
           Object.keys(providerMetadata).length > 0

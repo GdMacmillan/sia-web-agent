@@ -79,6 +79,7 @@ beforeEach(() => {
   delete process.env.SUMMARIZATION_TRIGGER_TOKENS;
   delete process.env.SUMMARIZATION_KEEP_MESSAGES;
   delete process.env.COST_TRACKING_CACHE_TTL_MS;
+  delete process.env.PROMPT_CACHE_TTL;
 
   // Clear services env vars
   delete process.env.TAVILY_API_KEY;
@@ -564,6 +565,23 @@ describe("loadConfig", () => {
       const config = loadConfig();
 
       expect(config.middleware.costTracking.cacheTtlMs).toBeUndefined();
+    });
+
+    it.each([
+      [undefined, "5m"],
+      ["", "5m"],
+      ["5m", "5m"],
+      ["1h", "1h"],
+      [" 1H ", "1h"],
+      ["2h", "5m"],
+      ["3600", "5m"],
+    ])("reads PROMPT_CACHE_TTL=%s as %s", (value, expected) => {
+      process.env.OPENROUTER_API_KEY = "sk-key";
+      if (value !== undefined) process.env.PROMPT_CACHE_TTL = value;
+
+      const config = loadConfig();
+
+      expect(config.middleware.promptCaching.ttl).toBe(expected);
     });
   });
 

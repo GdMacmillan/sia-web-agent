@@ -17,6 +17,7 @@ export type {
   KnowledgeFormationConfig,
   OutcomeTrackingConfig,
   MiddlewareConfig,
+  PromptCacheTtl,
   ServicesConfig,
   RuntimeConfig,
 } from "./schema.js";

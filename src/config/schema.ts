@@ -222,6 +222,9 @@ export interface OutcomeTrackingConfig {
 // Middleware Configuration
 // ============================================================================
 
+/** How long a provider keeps a prompt cache entry after its last use. */
+export type PromptCacheTtl = "5m" | "1h";
+
 export interface MiddlewareConfig {
   summarization: {
     /** Token threshold to trigger summarization (default: 170000) */
@@ -232,6 +235,14 @@ export interface MiddlewareConfig {
   costTracking: {
     /** Cache TTL for pricing data in ms */
     cacheTtlMs: number | undefined;
+  };
+  promptCaching: {
+    /**
+     * Lifetime asked for on every prompt cache breakpoint sent to an Anthropic
+     * model (`PROMPT_CACHE_TTL`, default: 5m). Each use renews it. One hour
+     * costs more to write than five minutes, and the same to read.
+     */
+    ttl: PromptCacheTtl;
   };
 }
 

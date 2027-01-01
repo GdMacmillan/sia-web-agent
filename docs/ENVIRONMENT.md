@@ -145,6 +145,12 @@ summary stays in the thread.
 | `SUMMARIZATION_TRIGGER_TOKENS` | `170000` | Trigger compression when conversation tokens cross this threshold. |
 | `SUMMARIZATION_KEEP_MESSAGES` | `20` | After compression, keep this many of the most-recent messages verbatim. |
 
+### Prompt caching
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PROMPT_CACHE_TTL` | `5m` | How long an Anthropic model's prompt cache entry lives after its last use: `5m` or `1h`. Any other value is `5m`. It applies to every request the agent sends, the main agent's and its sub-agents'. One hour helps when pauses between requests are longer than five minutes; the provider charges more for writing a one-hour entry than a five-minute one, and the same for reading either. Other providers' models are unaffected. Read at startup. |
+
 ### Cost tracking
 
 | Variable | Default | Purpose |
