@@ -60,7 +60,6 @@ import {
   createRemoteToolsMiddleware,
   REMOTE_TOOLS_MIDDLEWARE_NAME,
 } from "./middleware/remote-tools.js";
-import { withUsageReporting } from "./middleware/usage-callback-handler.js";
 import { createSummarizationMiddleware } from "./middleware/summarization.js";
 import {
   resolveHarnessProfile,
@@ -395,10 +394,9 @@ export async function createDeepAgent<
   // two lifetimes on the same block are refused by the API.
   const promptCacheTtl = getConfig().middleware.promptCaching.ttl;
 
-  // Create a small/fast model for summarization — it's a lightweight compression
-  // task that doesn't need the main agent's reasoning capabilities.
+  // The small/fast model, for comparing learnings with stored notes.
   const llmConfig = getConfig().llm;
-  const summarizationModel = (await createModelForEndpoint(
+  const smallModel = (await createModelForEndpoint(
     resolveModelEndpoint(llmConfig, "memory"),
   )) as unknown as BaseLanguageModel;
 
@@ -483,14 +481,12 @@ export async function createDeepAgent<
 
   // Core segment after the sub-agent middleware.
   const coreAfterSubagents: AgentMiddleware[] = [
-    // Automatically summarizes conversation history when token limits are approached
-    // The summarization call is made from beforeModel, outside the usage
-    // middleware's reach, so it reports usage through a bound handler. The
-    // agent's own calls on `model` are unaffected.
+    // Shortens the conversation once it is long: the model at work writes a
+    // summary with all of it in view. Before the tail, so that the summary
+    // call is the request the model would have got, and is served from cache.
     createSummarizationMiddleware({
-      model: withUsageReporting(model),
-      trigger: { tokens: summarizationConfig.triggerTokens },
-      keep: { messages: summarizationConfig.keepMessages },
+      ...summarizationConfig,
+      usageEvents: usageEventsMiddleware,
     }),
     // Patches tool calls to ensure compatibility across different model providers
     createPatchToolCallsMiddleware(),
@@ -548,11 +544,10 @@ export async function createDeepAgent<
     ...(makeCodeInterpreterMiddleware
       ? [makeCodeInterpreterMiddleware()]
       : []),
-    // Subagent middleware: Automatic conversation summarization when token limits are approached
+    // Subagent middleware: Shorten a long conversation, as in the main stack
     createSummarizationMiddleware({
-      model: withUsageReporting(summarizationModel),
-      trigger: { tokens: summarizationConfig.triggerTokens },
-      keep: { messages: summarizationConfig.keepMessages },
+      ...summarizationConfig,
+      usageEvents: usageEventsMiddleware,
     }),
     // Subagent middleware: Patches tool calls for compatibility
     createPatchToolCallsMiddleware(),
@@ -589,14 +584,16 @@ export async function createDeepAgent<
   // byte-stable by sending the date and in-history context as messages. Both
   // sit after every middleware that edits the system prompt; custom entries
   // insert before the tail. The date and the situation report are recorded
-  // from `beforeModel`, after summarization has run, and put back after the
-  // message each was recorded against, so a request always starts with the
-  // whole of the one before it (`utils/host-notes.ts`). Main stack only for
-  // the situation: a sub-agent works on a narrower task. The file view
-  // middleware sits outside both, so it sees the conversation without any
-  // context message in it and can tell where the turn starts. The message names middleware sits just inside the host context
-  // middleware, so every message the model is sent goes without a speaker
-  // name: OpenRouter turns a name into a `{name}: ` prefix on the content.
+  // from `beforeModel` and put back after the message each was recorded
+  // against, so a request always starts with the whole of the one before it
+  // (`utils/host-notes.ts`). One whose message a summary replaced is recorded
+  // again before the next call. Main stack only for the situation: a sub-agent
+  // works on a narrower task. The file view middleware sits outside both, so
+  // it sees the conversation without any context message in it and can tell
+  // where the turn starts. The message names middleware sits just inside the
+  // host context middleware, so every message the model is sent goes without a
+  // speaker name: OpenRouter turns a name into a `{name}: ` prefix on the
+  // content.
   const tailMiddleware: AgentMiddleware[] = [
     anthropicPromptCachingMiddleware({
       ttl: promptCacheTtl,
@@ -616,7 +613,7 @@ export async function createDeepAgent<
       // Comparing a learning with stored notes is a small, fixed-shape task:
       // the small model does it. The middleware reports that call's usage
       // itself, so the model is passed unwrapped.
-      reconcileModel: summarizationModel as any,
+      reconcileModel: smallModel as any,
       agentType: name || "main",
     }),
     ...(interruptOn ? [humanInTheLoopMiddleware({ interruptOn })] : []),

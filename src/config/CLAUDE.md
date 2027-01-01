@@ -161,8 +161,8 @@ is not needed to see what was stored or skipped.
 
 | Variable                       | Default  | Description                       |
 | ------------------------------ | -------- | --------------------------------- |
-| `SUMMARIZATION_TRIGGER_TOKENS` | `170000` | Token threshold for summarization |
-| `SUMMARIZATION_KEEP_MESSAGES`  | `20`     | Messages to preserve              |
+| `SUMMARIZATION_TRIGGER_TOKENS` | `170000` | Conversation length, in tokens as the provider counts them, at which it is shortened |
+| `SUMMARIZATION_KEEP_MESSAGES`  | `20`     | Newest messages that stay as they are |
 | `COST_TRACKING_CACHE_TTL_MS`   | (unset)  | Pricing cache TTL                 |
 | `PROMPT_CACHE_TTL`             | `5m`     | Prompt cache lifetime: `5m`, `1h` |
 

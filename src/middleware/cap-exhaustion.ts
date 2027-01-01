@@ -33,9 +33,9 @@ import {
   isChatAnthropicModel,
   isSpendReason,
 } from "../utils/provider-errors.js";
+import { isPersonMessage } from "../utils/person-message.js";
 import {
   finalReplyMessage,
-  isPersonMessage,
   requestFinalReply,
   type FinalReplyOptions,
 } from "./final-reply.js";

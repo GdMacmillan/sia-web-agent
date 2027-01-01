@@ -8,7 +8,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, jest } from "@jest/globals";
 
-// The summarization model is constructed from the provider config at
+// The small model is constructed from the provider config at
 // assembly time; stub the client so no key is needed.
 jest.mock("@langchain/openrouter", () => ({
   ChatOpenRouter: class {

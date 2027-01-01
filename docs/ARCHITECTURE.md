@@ -84,7 +84,7 @@ the source of truth; the order matters.
 | 7 | `createCodeExecutionMiddleware` *(if projectRoot set)* | Provides `execute_code` for TypeScript/JavaScript execution via tsx. Max execution time: 120s. The bundled registration evaluates the in-tree twin of the seed component `components/execute-code`; with the seed root present the loader's instance replaces it by name (see [`COMPONENTS.md`](./COMPONENTS.md)). |
 | 7a | `createCodeInterpreterMiddleware` *(opt-in, `ENABLE_CODE_INTERPRETER=true`)* | Provides the sandboxed QuickJS `eval` tool with in-REPL `task()` subagent fan-out. Lazily loaded. See [Code interpreter (QuickJS)](#code-interpreter-quickjs). |
 | 8 | `createSubAgentMiddleware` | Provides the `task` tool. Delegates work to sub-agents (see [Sub-agents](#sub-agents)). |
-| 9 | `createSummarizationMiddleware` | LangChain's `summarizationMiddleware`, under its own name. Compresses conversation history when token usage approaches a configured threshold. When no summary was made (the model call failed, came back empty, or the older messages did not fit) the conversation stays as it is and the next model call tries again. |
+| 9 | `createSummarizationMiddleware` | Replaces everything but the newest messages with a summary once the conversation is as long as a configured number of tokens. See [Shortening a long conversation](#shortening-a-long-conversation). |
 | 10 | `createPatchToolCallsMiddleware` | Repairs dangling / inconsistent tool calls across model providers. End of the **core** segment. |
 | — | Caller-supplied **novel** custom middleware | Anything passed via `params.middleware` whose `.name` doesn't match a core/tail entry inserts **here**, between core and tail. |
 | 11 | `anthropicPromptCachingMiddleware` | LangChain built-in. Prompt caching for a native `ChatAnthropic` model only (`LLM_PROVIDER=anthropic`); `unsupportedModelBehavior: "ignore"` skips every other model. Its breakpoint is request-level, so it lands on the last block; 11d places the others. Given the same lifetime as 11d. First of the **tail** segment. |
@@ -146,7 +146,8 @@ provider's prompt cache and Claude's check on earlier thinking blocks depend
 on. That is why the `date`, `situation`, `budget` and `tools` notes stay where they were first
 sent: each is recorded in the state field `hostNotes` against the message it
 followed (`src/utils/host-notes.ts`), and put back there every time. When
-summarization takes that message away, the note is sent again. Context added
+a summary takes that message's place, the note is recorded again before the
+next call. Context added
 to a conversation MUST follow the same rule: add at the end, and never remove
 or reword what was already sent. The known exceptions are a `file` message
 (shown for one turn), a tool group revealed mid-thread, a changed tool-server
@@ -155,6 +156,38 @@ list, a rewritten briefing, and a summary. For those, a Claude 5 model on
 instead of refusing the request (`thinkingBindingFor` in
 `src/config/model-config.ts`), and each drop is logged as a warning with the
 model and the count.
+
+### Shortening a long conversation
+
+`src/middleware/summarization.ts` shortens a conversation that has reached
+`SUMMARIZATION_TRIGGER_TOKENS`, in the main agent and in every sub-agent. It
+takes the place of LangChain's middleware and its name, because that one cuts
+what it shows the summarizing model to the last 4,000 tokens, where the task
+of a long run is no longer to be found.
+
+- **Length** is the input and output the provider reported for the newest
+  reply, plus an estimate of what was added since. So it counts the system
+  prompt, the tool definitions and the model's reasoning. A conversation with
+  no reported length is estimated from its messages.
+- **The summary** is written by the model that is doing the work, from the
+  whole conversation. The call is the request the model was about to get with
+  one message added, so a prompt cache serves nearly all of it. It happens in
+  `wrapModelCall`, goes through the usage middleware like any other call, and
+  is tagged `nostream`, so a reader of the run's messages stream does not see
+  it.
+- **What stays**: the newest `SUMMARIZATION_KEEP_MESSAGES` messages, and the
+  older messages a person wrote, word for word: the newest of them always, the
+  others up to 40,000 characters. The summary stands where the last message it
+  replaced stood and takes over that message's id. It opens with `Here is a
+  summary of the conversation to date:` and carries
+  `additional_kwargs.lc_source: "summarization"`.
+- **When no summary was made** the conversation stays as it is and the next
+  model call tries again. A reply that calls a tool or says nothing, and a
+  request the provider refused (400 or 413), get one more try first, with only
+  the older messages and no tool to call.
+
+Nothing happens while a summary would replace fewer than about 10,000 tokens:
+then the length is in the parts a summary can't shorten.
 
 ### Earlier reasoning
 
@@ -222,16 +255,11 @@ middleware — it's a utility imported by `knowledge-formation.ts`.
 
 Each sub-agent runs its own pipeline, configured via
 `createSubAgentMiddleware`'s `defaultMiddleware`. It mirrors the main
-pipeline with two key differences:
+pipeline with one key difference:
 
 - **No `knowledge-formation`** — only the orchestrator extracts
   learnings. Sub-agents do their work and return; their outcomes are
   evaluated by the orchestrator at the boundary.
-- **Cheaper summarization model** — the sub-agent's summarization
-  middleware uses a small/fast model resolved via
-  `resolveModelEndpoint(config.llm, "memory")` rather than the main
-  orchestrator model. Summarization is a lightweight compression task
-  that doesn't need top-tier reasoning.
 
 The `plan` and `research` sub-agents are read-only. The shared sub-agent
 middleware injects write-capable tools of its own (`write_file`,

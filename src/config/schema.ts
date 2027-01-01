@@ -227,9 +227,12 @@ export type PromptCacheTtl = "5m" | "1h";
 
 export interface MiddlewareConfig {
   summarization: {
-    /** Token threshold to trigger summarization (default: 170000) */
+    /**
+     * Conversation length at which it is shortened, in tokens as the provider
+     * counts them, system prompt and tools included (default: 170000)
+     */
     triggerTokens: number;
-    /** Number of recent messages to preserve (default: 20) */
+    /** Number of newest messages that stay as they are (default: 20) */
     keepMessages: number;
   };
   costTracking: {
