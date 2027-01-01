@@ -4,7 +4,8 @@
  * Retries failed LLM API calls on transient errors (429 rate limits,
  * 5xx server errors including Anthropic's 529 "overloaded", network errors)
  * using exponential backoff with jitter. Anthropic's monthly spend cap is a
- * 429 that no wait clears, so it is never retried.
+ * 429 that no wait clears, so it is never retried. For OpenRouter only a rate
+ * limit is retried here; its client already retries the rest.
  * Placed first in the middleware stack so retries are invisible to
  * cost tracking and all downstream middleware.
  */
@@ -56,6 +57,27 @@ const RETRYABLE_MESSAGE_PATTERNS = [
 // ─── Pure Functions ──────────────────────────────────────────
 
 /**
+ * Whether an error is an OpenRouter rate limit that its client gave up on at
+ * once.
+ *
+ * `ChatOpenRouter`'s errors carry `statusCode`, not `status`. By the time one
+ * gets here the client has already retried a 5xx, and a 429 with a short
+ * `Retry-After`, six times over about two minutes, so retrying those again
+ * would only multiply the calls and the wait. Any other 429 it throws without
+ * a retry. `rateLimitType` says which it was: `wait` for one it retried,
+ * `stop` for a quota that waiting does not clear.
+ */
+function isUnretriedOpenRouterRateLimit(error: Error): boolean {
+  const { statusCode, rateLimitType } = error as {
+    statusCode?: unknown;
+    rateLimitType?: unknown;
+  };
+  return (
+    statusCode === 429 && rateLimitType !== "wait" && rateLimitType !== "stop"
+  );
+}
+
+/**
  * Determine whether an error is transient and worth retrying.
  */
 export function isRetryableError(error: unknown): boolean {
@@ -74,6 +96,10 @@ export function isRetryableError(error: unknown): boolean {
   // Check HTTP status codes
   const status = (error as any).status;
   if (typeof status === "number" && RETRYABLE_STATUS_CODES.has(status)) {
+    return true;
+  }
+
+  if (isUnretriedOpenRouterRateLimit(error)) {
     return true;
   }
 

@@ -10,7 +10,6 @@ import {
   humanInTheLoopMiddleware,
   anthropicPromptCachingMiddleware,
   todoListMiddleware,
-  summarizationMiddleware,
   type AgentMiddleware,
   type ReactAgent,
   type InterruptOnConfig,
@@ -62,6 +61,7 @@ import {
   REMOTE_TOOLS_MIDDLEWARE_NAME,
 } from "./middleware/remote-tools.js";
 import { withUsageReporting } from "./middleware/usage-callback-handler.js";
+import { createSummarizationMiddleware } from "./middleware/summarization.js";
 import {
   resolveHarnessProfile,
   mergeHarnessProfile,
@@ -277,7 +277,7 @@ function getSummarizationConfig() {
  * - Todo management (todoListMiddleware)
  * - Filesystem tools (createFilesystemMiddleware)
  * - Subagent delegation (createSubAgentMiddleware)
- * - Conversation summarization (summarizationMiddleware)
+ * - Conversation summarization (createSummarizationMiddleware)
  * - Prompt caching (anthropicPromptCachingMiddleware, systemPromptCacheMiddleware)
  * - Context messages kept in place in the conversation: date, in-history context (hostContextMiddleware)
  * - Images and scanned PDFs shown to the model for the turn that read them (fileViewMiddleware)
@@ -481,7 +481,7 @@ export async function createDeepAgent<
     // The summarization call is made from beforeModel, outside the usage
     // middleware's reach, so it reports usage through a bound handler. The
     // agent's own calls on `model` are unaffected.
-    summarizationMiddleware({
+    createSummarizationMiddleware({
       model: withUsageReporting(model),
       trigger: { tokens: summarizationConfig.triggerTokens },
       keep: { messages: summarizationConfig.keepMessages },
@@ -543,7 +543,7 @@ export async function createDeepAgent<
       ? [makeCodeInterpreterMiddleware()]
       : []),
     // Subagent middleware: Automatic conversation summarization when token limits are approached
-    summarizationMiddleware({
+    createSummarizationMiddleware({
       model: withUsageReporting(summarizationModel),
       trigger: { tokens: summarizationConfig.triggerTokens },
       keep: { messages: summarizationConfig.keepMessages },

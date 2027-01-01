@@ -45,6 +45,7 @@ import { AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
 import { ChatGenerationChunk, type ChatResult } from "@langchain/core/outputs";
 import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
 import { logger } from "../utils/logger.js";
+import { withEarlyErrorStatus } from "./openrouter-early-error.js";
 
 /** One item of OpenRouter's `reasoning_details`, or one streamed fragment of it. */
 export type ReasoningDetail = Record<string, unknown>;
@@ -214,8 +215,10 @@ function requestUrl(input: unknown): string | undefined {
 /**
  * Make sure the global `fetch` is wrapped. Checked before every model call,
  * because anything may replace `fetch` after this module loads. The wrapper
- * changes a request only inside a scope, only to the scope's address, and
- * only when the body is a string.
+ * acts on a request only inside a scope, only to the scope's address, and
+ * only when the body is a string. It adds the reasoning to that request, and
+ * gives a failure reported in the reply its real status
+ * (`openrouter-early-error.ts`).
  */
 function ensureFetchWrapped(): void {
   const current = globalThis.fetch as
@@ -223,19 +226,19 @@ function ensureFetchWrapped(): void {
     | undefined;
   if (typeof current !== "function" || current[WRAPPED]) return;
   const wrapped = ((input: unknown, init?: RequestInit) => {
+    const send = current as (i: unknown, o?: RequestInit) => Promise<Response>;
     const scope = scopes.getStore();
     if (
-      scope !== undefined &&
-      init !== undefined &&
-      typeof init.body === "string" &&
-      requestUrl(input) === scope.url
+      scope === undefined ||
+      init === undefined ||
+      typeof init.body !== "string" ||
+      requestUrl(input) !== scope.url
     ) {
-      const body = addReasoningToBody(init.body, scope.reasoning);
-      if (body !== init.body) init = { ...init, body };
+      return send(input, init);
     }
-    return (current as (i: unknown, o?: RequestInit) => Promise<Response>)(
-      input,
-      init,
+    const body = addReasoningToBody(init.body, scope.reasoning);
+    return send(input, body === init.body ? init : { ...init, body }).then(
+      withEarlyErrorStatus,
     );
   }) as typeof fetch & { [WRAPPED]?: true };
   wrapped[WRAPPED] = true;
