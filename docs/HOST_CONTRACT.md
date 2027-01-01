@@ -293,7 +293,7 @@ Content-Type: application/json
   "runId":       "<UUID generated per LLM call, optional>",
   "cachedTokens": <int, optional>,
   "cacheWriteTokens": <int, optional>,
-  "providerMetadata": { "generationId": "...", "model": "..." },
+  "providerMetadata": { "generationId": "...", "model": "...", "cacheWriteTtl": "1h" },
   "kind":        "<what was bought, cost reports only, optional>",
   "reportedCostUsd": <number, cost reports only, optional>
 }
@@ -342,6 +342,10 @@ both.
   `anthropic` the `generationId` is the Messages API's `msg_…` id, which no
   OpenRouter lookup knows. Its `inputTokens` has the same meaning as
   OpenRouter's: input plus cache reads plus cache writes.
+  `cacheWriteTtl` is `"1h"` when the call's cache writes were asked for with
+  the one-hour lifetime (`PROMPT_CACHE_TTL=1h`), and absent otherwise. A
+  provider bills the two lifetimes at different rates, and its usage may give
+  only the number of tokens written.
 - `kind` — sent only on a cost report from a component, never on a token
   event. A short lowercase name for what was bought (`image` from the
   `image-generation` seed, `video` from the `watch-video` seed); it

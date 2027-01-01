@@ -15,6 +15,8 @@ export interface FakeAnthropicUsage {
 
 export interface FakeAnthropicReply {
   text?: string;
+  /** A tool call after the text; on a request that is not streamed only. */
+  toolUse?: { id: string; name: string; input: Record<string, unknown> };
   id?: string;
   model?: string;
   usage?: Partial<FakeAnthropicUsage>;
@@ -47,8 +49,11 @@ function messageFor(
     type: "message",
     role: "assistant",
     model: reply.model ?? request.model,
-    content: [{ type: "text", text: reply.text ?? "done" }],
-    stop_reason: "end_turn",
+    content: [
+      { type: "text", text: reply.text ?? "done" },
+      ...(reply.toolUse ? [{ type: "tool_use", ...reply.toolUse }] : []),
+    ],
+    stop_reason: reply.toolUse ? "tool_use" : "end_turn",
     stop_sequence: null,
     usage: {
       input_tokens: 10,
@@ -77,7 +82,7 @@ async function* streamOf(message: ReturnType<typeof messageFor>) {
   yield {
     type: "content_block_delta",
     index: 0,
-    delta: { type: "text_delta", text: content[0].text },
+    delta: { type: "text_delta", text: (content[0] as { text: string }).text },
   };
   yield { type: "content_block_stop", index: 0 };
   yield {

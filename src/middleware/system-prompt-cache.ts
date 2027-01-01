@@ -32,6 +32,13 @@
  *   accept a breakpoint on a tool result, so they get the system prompt's
  *   only.
  *
+ * A breakpoint asks for one of two lifetimes, five minutes (no `ttl`, the
+ * API's default) or one hour (`ttl: "1h"`), and every breakpoint this
+ * middleware places asks for the same one. LangChain's
+ * `anthropicPromptCachingMiddleware` beside it must be given that lifetime
+ * too: its breakpoint resolves to the last block, and the API refuses a
+ * request that asks for two lifetimes on one block.
+ *
  * Other providers cache automatically by prefix (OpenAI, DeepSeek, Gemini
  * implicit caching) and get the request unchanged.
  *
@@ -55,6 +62,7 @@ import {
   isChatAnthropicModel,
   isChatOpenRouterModel,
 } from "../utils/provider-errors.js";
+import type { PromptCacheTtl } from "../config/schema.js";
 
 export const SYSTEM_PROMPT_CACHE_MIDDLEWARE_NAME =
   "systemPromptCacheMiddleware";
@@ -64,6 +72,8 @@ export interface SystemPromptCacheMiddlewareOptions {
    * Model id to use when it can't be read from the request's model object.
    */
   modelId?: string;
+  /** Lifetime asked for on every breakpoint. Default: five minutes. */
+  ttl?: PromptCacheTtl;
 }
 
 /**
@@ -88,7 +98,27 @@ function readModelId(model: unknown, fallback?: string): string | undefined {
   return fallback;
 }
 
-const EPHEMERAL = Object.freeze({ type: "ephemeral" as const });
+/**
+ * Whether this middleware marks a request to `model`: a native
+ * `ChatAnthropic`, or any model whose id names an Anthropic one.
+ */
+export function takesCacheBreakpoints(
+  model: unknown,
+  fallbackId?: string,
+): boolean {
+  return (
+    isChatAnthropicModel(model) ||
+    isAnthropicModelId(readModelId(model, fallbackId))
+  );
+}
+
+interface CacheControl {
+  readonly type: "ephemeral";
+  readonly ttl?: "1h";
+}
+
+const FIVE_MINUTES: CacheControl = Object.freeze({ type: "ephemeral" });
+const ONE_HOUR: CacheControl = Object.freeze({ type: "ephemeral", ttl: "1h" });
 
 /** Block types a breakpoint may sit on in a user-role message. */
 const MARKABLE_BLOCK_TYPES: ReadonlySet<string> = new Set([
@@ -116,19 +146,22 @@ function isPlainTextBlock(block: unknown): block is { type: "text"; text: string
  * A copy of a user-role message with a breakpoint on its last block, or
  * `undefined` when it has no block that can carry one.
  */
-function markHuman(message: HumanMessage): HumanMessage | undefined {
+function markHuman(
+  message: HumanMessage,
+  cacheControl: CacheControl,
+): HumanMessage | undefined {
   const { content } = message;
   let blocks: Block[];
   if (typeof content === "string") {
     if (!content) return undefined;
-    blocks = [{ type: "text", text: content, cache_control: EPHEMERAL }];
+    blocks = [{ type: "text", text: content, cache_control: cacheControl }];
   } else {
     const last = content.at(-1) as Block | undefined;
     if (!last || !MARKABLE_BLOCK_TYPES.has(String(last.type))) return undefined;
     if (last.type === "text" && !last.text) return undefined;
     blocks = [
       ...(content.slice(0, -1) as Block[]),
-      { ...last, cache_control: EPHEMERAL },
+      { ...last, cache_control: cacheControl },
     ];
   }
   return new HumanMessage({
@@ -142,7 +175,10 @@ function markHuman(message: HumanMessage): HumanMessage | undefined {
  * the breakpoint on that block. Only results whose content is text are
  * rewritten; anything else is left without a breakpoint.
  */
-function markToolResult(message: ToolMessage): HumanMessage | undefined {
+function markToolResult(
+  message: ToolMessage,
+  cacheControl: CacheControl,
+): HumanMessage | undefined {
   const { content } = message;
   const text =
     typeof content === "string"
@@ -157,7 +193,7 @@ function markToolResult(message: ToolMessage): HumanMessage | undefined {
         type: "tool_result",
         content: text,
         tool_use_id: message.tool_call_id,
-        cache_control: EPHEMERAL,
+        cache_control: cacheControl,
       },
     ] as unknown as HumanMessage["content"],
   });
@@ -167,14 +203,17 @@ function markToolResult(message: ToolMessage): HumanMessage | undefined {
  * Message content with a breakpoint on its last non-empty text part, or
  * `undefined` when it has none.
  */
-function markLastText(content: BaseMessage["content"]): Block[] | undefined {
+function markLastText(
+  content: BaseMessage["content"],
+  cacheControl: CacheControl,
+): Block[] | undefined {
   const blocks: Block[] =
     typeof content === "string"
       ? [{ type: "text", text: content }]
       : [...(content as Block[])];
   for (let i = blocks.length - 1; i >= 0; i -= 1) {
     if (blocks[i].type !== "text" || !blocks[i].text) continue;
-    blocks[i] = { ...blocks[i], cache_control: EPHEMERAL };
+    blocks[i] = { ...blocks[i], cache_control: cacheControl };
     return blocks;
   }
   return undefined;
@@ -199,14 +238,17 @@ export type BreakpointRoute = "anthropic" | "openrouter";
 function markMessage(
   message: BaseMessage,
   route: BreakpointRoute,
+  cacheControl: CacheControl,
 ): BaseMessage | undefined {
   const isTool = ToolMessage.isInstance(message);
   if (!isTool && !HumanMessage.isInstance(message)) return undefined;
   if (route === "anthropic") {
-    return isTool ? markToolResult(message) : markHuman(message);
+    return isTool
+      ? markToolResult(message, cacheControl)
+      : markHuman(message, cacheControl);
   }
 
-  const blocks = markLastText(message.content);
+  const blocks = markLastText(message.content, cacheControl);
   if (!blocks) return undefined;
   const id = message.id ? { id: message.id } : {};
   if (!isTool) {
@@ -231,9 +273,10 @@ function markMessage(
 export function markConversationTail(
   messages: BaseMessage[],
   route: BreakpointRoute = "anthropic",
+  cacheControl: CacheControl = FIVE_MINUTES,
 ): BaseMessage[] {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const marked = markMessage(messages[index], route);
+    const marked = markMessage(messages[index], route, cacheControl);
     if (!marked) continue;
     const next =
       route === "openrouter" ? messages.map(withTextPart) : [...messages];
@@ -254,25 +297,23 @@ function breakpointRoute(model: unknown): BreakpointRoute | undefined {
 export function createSystemPromptCacheMiddleware(
   options: SystemPromptCacheMiddlewareOptions = {},
 ): AgentMiddleware {
+  const cacheControl = options.ttl === "1h" ? ONE_HOUR : FIVE_MINUTES;
   return createMiddleware({
     name: SYSTEM_PROMPT_CACHE_MIDDLEWARE_NAME,
     wrapModelCall: async (request, handler) => {
-      const route = breakpointRoute(request.model);
-      if (
-        route !== "anthropic" &&
-        !isAnthropicModelId(readModelId(request.model, options.modelId))
-      ) {
+      if (!takesCacheBreakpoints(request.model, options.modelId)) {
         return handler(request);
       }
+      const route = breakpointRoute(request.model);
 
       const text = request.systemPrompt ?? request.systemMessage?.text ?? "";
       const systemMessage = text
         ? new SystemMessage({
-            content: [{ type: "text", text, cache_control: EPHEMERAL }],
+            content: [{ type: "text", text, cache_control: cacheControl }],
           })
         : request.systemMessage;
       const messages = route
-        ? markConversationTail(request.messages, route)
+        ? markConversationTail(request.messages, route, cacheControl)
         : request.messages;
 
       if (systemMessage === request.systemMessage && messages === request.messages) {

@@ -105,6 +105,52 @@ describe("cache-write tokens from a real ChatOpenRouter response", () => {
     expect(body.cacheWriteTokens).toBe(1200);
   });
 
+  /** The `providerMetadata` of one middleware-reported call. */
+  async function reportedMetadata(
+    promptTokensDetails: Record<string, unknown>,
+    promptCacheTtl?: "5m" | "1h",
+    chatModel = model(),
+  ) {
+    stubFetch(completion(promptTokensDetails));
+    const httpPost = jest.fn<any>().mockResolvedValue(undefined);
+    const agent = createAgent({
+      model: chatModel,
+      tools: [],
+      middleware: [
+        createUsageEventsMiddleware({ ...baseOptions, httpPost, promptCacheTtl }),
+      ],
+    });
+    await agent.invoke({ messages: [{ role: "user", content: "hi" }] });
+    return postedBodies(httpPost)[0].providerMetadata as Record<string, unknown>;
+  }
+
+  it("names the one-hour lifetime the writes were asked for", async () => {
+    const metadata = await reportedMetadata({ cache_write_tokens: 1200 }, "1h");
+
+    expect(metadata).toEqual({
+      generationId: "gen-1",
+      model: "anthropic/claude-haiku-4.5",
+      cacheWriteTtl: "1h",
+    });
+  });
+
+  it.each([
+    ["the five-minute lifetime", { cache_write_tokens: 1200 }, "5m" as const],
+    ["no lifetime set", { cache_write_tokens: 1200 }, undefined],
+    ["nothing written", { cache_write_tokens: 0 }, "1h" as const],
+    ["no writes reported", { cached_tokens: 5 }, "1h" as const],
+  ])("names no lifetime for %s", async (_name, details, ttl) => {
+    expect(await reportedMetadata(details, ttl)).not.toHaveProperty("cacheWriteTtl");
+  });
+
+  it("names no lifetime for a model that is sent no breakpoint", async () => {
+    const other = new ChatOpenRouter({ model: "openai/gpt-4o-mini", apiKey: "test-key" });
+
+    expect(
+      await reportedMetadata({ cache_write_tokens: 1200 }, "1h", other),
+    ).not.toHaveProperty("cacheWriteTtl");
+  });
+
   it("omits cacheWriteTokens when OpenRouter reports none", async () => {
     stubFetch(completion());
     const httpPost = jest.fn<any>().mockResolvedValue(undefined);

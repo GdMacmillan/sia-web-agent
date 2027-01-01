@@ -22,6 +22,7 @@ import {
   createSystemPromptCacheMiddleware,
   isAnthropicModelId,
   markConversationTail,
+  type SystemPromptCacheMiddlewareOptions,
 } from "../../../src/middleware/system-prompt-cache.js";
 import { wrapHostContext } from "../../../src/utils/host-context.js";
 import { fakeAnthropic } from "../helpers/fake-anthropic.js";
@@ -47,6 +48,7 @@ function completion() {
 async function sentBodies(
   modelId: string,
   messages: unknown[] = [{ role: "user", content: "hi" }],
+  options: SystemPromptCacheMiddlewareOptions = {},
 ): Promise<any[]> {
   const bodies: any[] = [];
   const fetchMock = jest.fn(
@@ -64,7 +66,7 @@ async function sentBodies(
     model: new ChatOpenRouter({ model: modelId, apiKey: "test-key" }),
     systemPrompt: SYSTEM,
     tools: [],
-    middleware: [createSystemPromptCacheMiddleware()],
+    middleware: [createSystemPromptCacheMiddleware(options)],
   });
   await agent.invoke({ messages: messages as BaseMessage[] });
   return bodies;
@@ -205,6 +207,7 @@ function dateMessage(): HumanMessage {
 }
 
 const MARK = { type: "ephemeral" };
+const MARK_1H = { type: "ephemeral", ttl: "1h" };
 
 const toolTurn = (content: ToolMessage["content"]): BaseMessage[] => [
   new HumanMessage("list the files"),
@@ -338,6 +341,29 @@ describe("createSystemPromptCacheMiddleware with ChatOpenRouter on the wire", ()
       content: [{ type: "text", text: "a.txt", cache_control: MARK }],
     });
     expect(breakpoints(body)).toEqual(["0.0", "3.0"]);
+  });
+
+  it("asks for the one-hour lifetime on every breakpoint when set to it", async () => {
+    const [body] = await sentBodies(CLAUDE, toolTurn("a.txt"), { ttl: "1h" });
+
+    expect(breakpoints(body)).toEqual(["0.0", "3.0"]);
+    expect(body.messages[0].content[0].cache_control).toEqual(MARK_1H);
+    expect(body.messages[3].content[0].cache_control).toEqual(MARK_1H);
+  });
+
+  it("sends the five-minute lifetime as a plain breakpoint", async () => {
+    const [body] = await sentBodies(CLAUDE, toolTurn("a.txt"), { ttl: "5m" });
+
+    expect(body.messages[0].content[0].cache_control).toEqual(MARK);
+    expect(body.messages[3].content[0].cache_control).toEqual(MARK);
+  });
+
+  it("leaves a non-Anthropic model unmarked at the one-hour lifetime", async () => {
+    const [body] = await sentBodies("openai/gpt-4o-mini", toolTurn("a.txt"), {
+      ttl: "1h",
+    });
+
+    expect(JSON.stringify(body)).not.toContain("cache_control");
   });
 
   it("moves the breakpoint forward and sends the older message plain again", async () => {
@@ -483,6 +509,22 @@ describe("createSystemPromptCacheMiddleware with ChatAnthropic on the wire", () 
     });
     expect(body.messages).toHaveLength(3);
     expect(blockBreakpoints(body)).toBe(2);
+  });
+
+  it.each([
+    ["a user message", [new HumanMessage("hi")]],
+    ["a tool result", toolTurn("a.txt")],
+  ])("asks for the one-hour lifetime on %s and the system prompt", async (_name, messages) => {
+    const { model, requests } = fakeAnthropic();
+    await createSystemPromptCacheMiddleware({ ttl: "1h" }).wrapModelCall!(
+      { model, systemPrompt: SYSTEM, messages } as never,
+      (async (request: { systemMessage: SystemMessage; messages: BaseMessage[] }) =>
+        model.invoke([request.systemMessage, ...request.messages])) as never,
+    );
+
+    const [body] = requests;
+    expect(body.system[0].cache_control).toEqual(MARK_1H);
+    expect(body.messages.at(-1).content.at(-1).cache_control).toEqual(MARK_1H);
   });
 
   it("keeps parallel tool results together when the breakpoint steps back", async () => {
