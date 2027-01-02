@@ -167,19 +167,19 @@ describe("loadConfig", () => {
       process.env.LLM_PROVIDER = "anthropic";
       process.env.ANTHROPIC_API_KEY = "sk-ant-test";
       process.env.ANTHROPIC_SMALL_FAST_MODEL = "claude-haiku-5-5";
-      process.env.ANTHROPIC_HEAVY_THINKING_MODEL = "claude-opus-5-5";
+      process.env.ANTHROPIC_HEAVY_THINKING_MODEL = "claude-opus-5-6";
 
       const config = loadConfig();
 
       expect(config.llm.provider).toBe("anthropic");
       expect(config.llm.envPrefix).toBe("ANTHROPIC");
       expect(config.llm.baseUrl).toBe("https://api.anthropic.com");
-      expect(config.llm.model).toBe("claude-sonnet-5-5");
+      expect(config.llm.model).toBe("claude-sonnet-5-6");
       expect(config.llm.apiKey).toBe("sk-ant-test");
       expect(config.llm.tiers).toEqual({
         smallFast: "claude-haiku-5-5",
-        midtier: "claude-sonnet-5-5",
-        heavyThinking: "claude-opus-5-5",
+        midtier: "claude-sonnet-5-6",
+        heavyThinking: "claude-opus-5-6",
       });
       expect(config.llm.anthropicWorkspaceId).toBeUndefined();
     });

@@ -40,7 +40,7 @@ const tavilyKey = config.services.tavily.apiKey;
 | Provider     | Env Prefix    | Default Base URL               | Requires Key | Default Model        |
 | ------------ | ------------- | ------------------------------ | ------------ | -------------------- |
 | `openrouter` | `OPENROUTER_` | `https://openrouter.ai/api/v1` | YES          | `openai/gpt-4o-mini` |
-| `anthropic`  | `ANTHROPIC_`  | `https://api.anthropic.com`    | YES          | `claude-sonnet-5-5`  |
+| `anthropic`  | `ANTHROPIC_`  | `https://api.anthropic.com`    | YES          | `claude-sonnet-5-6`  |
 | `openai`     | `OPENAI_`     | `https://api.openai.com/v1`    | YES          | `gpt-4o-mini`        |
 | `vllm`       | `VLLM_`       | `http://localhost:8000/v1`     | NO           | (none)               |
 | `ollama`     | `OLLAMA_`     | `http://localhost:11434/v1`    | NO           | (none)               |
